@@ -1,6 +1,11 @@
 // Response shapes of the Zolo API (apps/api). Money is integer paise.
 
-export type User = { id: string; name: string; email: string | null; phone: string | null; role: 'CUSTOMER' | 'ADMIN' };
+export type Role = 'CUSTOMER' | 'ADMIN' | 'CATALOG_MANAGER' | 'ORDER_MANAGER' | 'SUPPORT';
+export type AccountType = 'PERSONAL' | 'BUSINESS';
+export type User = { id: string; name: string; email: string | null; phone: string | null; role: Role; accountType: AccountType };
+export type Organisation = { id: string; name: string; gstin: string | null; stateCode: string | null; memberRole: 'OWNER' | 'BUYER' };
+/** GET /auth/me */
+export type Me = { user: User; organisation: Organisation | null; permissions: string[]; isStaff: boolean };
 export type AuthResponse = { user: User; accessToken: string; refreshToken?: string };
 
 export type Category = { slug: string; name: string; productCount: number; children: { slug: string; name: string }[] };
@@ -155,3 +160,62 @@ export type AndroidRelease = {
 } | null;
 
 export type Page<T> = { items: T[]; nextCursor: string | null };
+
+// ───────────── B2B quote requests ─────────────
+
+export type RfqStatus = 'SUBMITTED' | 'QUOTED' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+
+export type RfqSummary = {
+  id: string;
+  number: string;
+  title: string;
+  status: RfqStatus;
+  pincode: string;
+  createdAt: string;
+  lineCount: number;
+  quoteCount: number;
+};
+
+export type QuoteVersion = {
+  id: string;
+  version: number;
+  validUntil: string;
+  isExpired: boolean;
+  note: string;
+  createdAt: string;
+  order: { id: string; number: string; status: OrderStatus } | null;
+  lines: {
+    id: string;
+    skuId: string;
+    skuCode: string;
+    skuLabel: string;
+    productName: string;
+    productSlug: string;
+    image: string | null;
+    quantity: number;
+    unitPriceMinor: number;
+    gstRateBps: number;
+    lineSubtotalMinor: number;
+    lineGstMinor: number;
+  }[];
+  subtotalMinor: number;
+  gstMinor: number;
+  shippingMinor: number;
+  totalMinor: number;
+};
+
+export type Rfq = {
+  id: string;
+  number: string;
+  title: string;
+  notes: string;
+  status: RfqStatus;
+  pincode: string;
+  neededBy: string | null;
+  declineReason: string | null;
+  createdAt: string;
+  organisation: { id: string; name: string; gstin: string | null } | null;
+  lines: { id: string; description: string; quantity: number; skuId: string | null }[];
+  currentQuote: QuoteVersion | null;
+  previousQuotes: QuoteVersion[];
+};

@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, InlineError, Spinner } from '@/components/ui/St
 import { ProductImage } from '@/components/sections/ProductCard';
 import { OrderStatusBadge } from '@/components/sections/OrderStatusBadge';
 import { ORDER_STATUS_LABEL } from '@/lib/format';
+import { PaymentPanel } from '@/components/sections/PaymentPanel';
 import { TotalsCard } from '@/components/sections/TotalsCard';
 
 export default function OrderDetailPage() {
@@ -103,6 +104,7 @@ export default function OrderDetailPage() {
         </div>
 
         <aside className="mt-5 space-y-3 lg:mt-0">
+          {o.paymentSession && <PaymentPanel order={o} onDone={() => order.reload()} />}
           <TotalsCard totals={o} />
           <p className="text-xs text-muted">Invoices and shipment tracking arrive with fulfilment (next phase).</p>
           {cancellable && (

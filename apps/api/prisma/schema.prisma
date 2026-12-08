@@ -19,26 +19,91 @@ datasource db {
 
 // ─────────────────────────────── Identity ───────────────────────────────
 
+/// CUSTOMER shops. Every other role is staff and signs in to the admin portal;
+/// what each staff role may do is defined in src/auth/permissions.ts.
 enum Role {
   CUSTOMER
   ADMIN
+  CATALOG_MANAGER
+  ORDER_MANAGER
+  SUPPORT
+}
+
+/// PERSONAL = individual (B2C). BUSINESS = buys for a company and belongs to an Organisation.
+enum AccountType {
+  PERSONAL
+  BUSINESS
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String?  @unique
-  phone        String?  @unique
+  id           String      @id @default(uuid()) @db.Uuid
+  email        String?     @unique
+  phone        String?     @unique
   name         String
   passwordHash String
-  role         Role     @default(CUSTOMER)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now()) @db.Timestamptz
-  updatedAt    DateTime @updatedAt @db.Timestamptz
+  role         Role        @default(CUSTOMER)
+  accountType  AccountType @default(PERSONAL)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now()) @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @db.Timestamptz
 
-  addresses Address[]
-  cart      Cart?
-  wishlist  WishlistItem[]
-  orders    Order[]
+  addresses  Address[]
+  cart       Cart?
+  wishlist   WishlistItem[]
+  orders     Order[]
+  membership Membership?
+  rfqs       Rfq[]
+  auditLogs  AuditLog[]
+  quotesMade QuoteVersion[]
+
+  @@index([role])
+}
+
+/// A buying company. Business accounts belong to exactly one for now.
+model Organisation {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  /// 15-character GSTIN, upper case. Optional: small buyers may not be registered.
+  gstin     String?  @unique
+  /// State of the GST registration (first two GSTIN digits, as an ISO code).
+  stateCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  members Membership[]
+  rfqs    Rfq[]
+}
+
+enum OrgRole {
+  OWNER
+  BUYER
+}
+
+model Membership {
+  userId         String   @id @db.Uuid
+  organisationId String   @db.Uuid
+  role           OrgRole  @default(OWNER)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
+}
+
+/// Every staff change (status, price, stock, role, quote). Append-only.
+model AuditLog {
+  id       String   @id @default(uuid()) @db.Uuid
+  actorId  String   @db.Uuid
+  action   String // e.g. "order.status", "sku.update", "stock.adjust", "staff.role"
+  entity   String // e.g. "Order"
+  entityId String
+  data     Json?
+  at       DateTime @default(now()) @db.Timestamptz
+
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([at])
+  @@index([entity, entityId])
 }
 
 /// Rotating refresh tokens, stored as SHA-256 hashes (see auth/refresh-token.store.ts).
@@ -151,6 +216,7 @@ model Sku {
   stock      StockLevel[]
   cartItems  CartItem[]
   orderItems OrderItem[]
+  quoteLines QuoteLine[]
 
   @@index([productId])
 }
@@ -269,13 +335,16 @@ model Order {
   /// Stock is held until this time while payment is pending.
   reservationExpiresAt DateTime?   @db.Timestamptz
   warehouseId          String      @db.Uuid
+  /// Set when the order came from an accepted B2B quote.
+  quoteVersionId       String?     @unique @db.Uuid
   placedAt             DateTime    @default(now()) @db.Timestamptz
   updatedAt            DateTime    @updatedAt @db.Timestamptz
 
-  user     User               @relation(fields: [userId], references: [id])
-  items    OrderItem[]
-  payments Payment[]
-  events   OrderStatusEvent[]
+  user         User               @relation(fields: [userId], references: [id])
+  quoteVersion QuoteVersion?      @relation(fields: [quoteVersionId], references: [id])
+  items        OrderItem[]
+  payments     Payment[]
+  events       OrderStatusEvent[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, placedAt])
@@ -365,4 +434,85 @@ model AppRelease {
   publishedAt       DateTime @default(now()) @db.Timestamptz
 
   @@unique([platform, versionCode])
+}
+
+// ─────────────────────────────── B2B quotes (RFQ) ───────────────────────────────
+
+enum RfqStatus {
+  SUBMITTED // waiting for Zolo to quote
+  QUOTED // a quote version is open for the buyer
+  ACCEPTED // converted to an order
+  DECLINED // Zolo can't supply it
+  CANCELLED // withdrawn by the buyer
+}
+
+/// A request for quotation. The buyer describes what they need; staff answer with quote versions.
+model Rfq {
+  id             String    @id @default(uuid()) @db.Uuid
+  number         String    @unique // e.g. RFQ-261208-7F3K
+  userId         String    @db.Uuid
+  organisationId String?   @db.Uuid
+  status         RfqStatus @default(SUBMITTED)
+  title          String
+  notes          String    @default("")
+  pincode        String
+  neededBy       DateTime? @db.Date
+  declineReason  String?
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @db.Timestamptz
+
+  user         User           @relation(fields: [userId], references: [id])
+  organisation Organisation?  @relation(fields: [organisationId], references: [id])
+  lines        RfqLine[]
+  quotes       QuoteVersion[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// What the buyer asked for, in their words. skuId is set when they started from a catalogue item.
+model RfqLine {
+  id          String  @id @default(uuid()) @db.Uuid
+  rfqId       String  @db.Uuid
+  skuId       String? @db.Uuid
+  description String
+  quantity    Int
+
+  rfq Rfq @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  @@index([rfqId])
+}
+
+/// One priced answer to an RFQ. A new version replaces the previous one; versions are never edited.
+model QuoteVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  rfqId         String   @db.Uuid
+  version       Int
+  validUntil    DateTime @db.Timestamptz
+  note          String   @default("")
+  shippingMinor Int
+  createdById   String   @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  rfq       Rfq         @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  createdBy User        @relation(fields: [createdById], references: [id])
+  lines     QuoteLine[]
+  order     Order?
+
+  @@unique([rfqId, version])
+}
+
+/// A quoted line. Always a catalogue SKU, so an accepted quote becomes a normal order with stock held.
+model QuoteLine {
+  id             String @id @default(uuid()) @db.Uuid
+  quoteVersionId String @db.Uuid
+  skuId          String @db.Uuid
+  quantity       Int
+  unitPriceMinor Int
+  gstRateBps     Int
+
+  quoteVersion QuoteVersion @relation(fields: [quoteVersionId], references: [id], onDelete: Cascade)
+  sku          Sku          @relation(fields: [skuId], references: [id])
+
+  @@index([quoteVersionId])
 }

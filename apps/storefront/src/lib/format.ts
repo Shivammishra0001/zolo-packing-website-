@@ -29,3 +29,11 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELLED: 'Cancelled',
   EXPIRED: 'Expired',
 };
+
+export const RFQ_STATUS_LABEL: Record<import('./types').RfqStatus, string> = {
+  SUBMITTED: 'Waiting for quote',
+  QUOTED: 'Quote ready',
+  ACCEPTED: 'Accepted',
+  DECLINED: 'Declined',
+  CANCELLED: 'Withdrawn',
+};

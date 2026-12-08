@@ -12,14 +12,18 @@ import {
 } from './auth.schemas.js';
 import type { AuthUser } from './auth.types.js';
 import { CredentialsService } from './credentials.service.js';
+import { isStaff, permissionsFor } from './permissions.js';
+import { UsersRepository } from './users.repository.js';
 
 /**
  * Browsers keep the refresh token in an HttpOnly cookie that scripts can't read. They opt in with the
  * `X-Client: web` header, which also forces a CORS preflight, so other sites can't trigger refreshes.
  * Native apps send and receive the refresh token in the body and keep it in OS secure storage.
  */
-const REFRESH_COOKIE = 'zp_rt';
 const COOKIE_PATH = '/api/v1/auth';
+/** Cookie clients and their cookie names. The admin portal has its own, so a staff session never leaks into the shop. */
+const COOKIE_CLIENTS: Record<string, string> = { web: 'zp_rt', admin: 'zp_admin_rt' };
+const cookieFor = (client: string | undefined) => (client ? COOKIE_CLIENTS[client] : undefined);
 
 function readCookie(header: string | undefined, name: string) {
   for (const part of (header ?? '').split(';')) {
@@ -31,9 +35,10 @@ function readCookie(header: string | undefined, name: string) {
 
 type Tokens = { accessToken: string; refreshToken?: string };
 
-function deliver<T extends Tokens>(res: Response, isWeb: boolean, tokens: T) {
-  if (!isWeb || !tokens.refreshToken) return tokens;
-  res.cookie(REFRESH_COOKIE, tokens.refreshToken, {
+function deliver<T extends Tokens>(res: Response, client: string | undefined, tokens: T) {
+  const cookie = cookieFor(client);
+  if (!cookie || !tokens.refreshToken) return tokens;
+  res.cookie(cookie, tokens.refreshToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict',
@@ -46,6 +51,8 @@ function deliver<T extends Tokens>(res: Response, isWeb: boolean, tokens: T) {
 
 const invalidCredentials = () =>
   new AppError(HttpStatus.UNAUTHORIZED, 'INVALID_CREDENTIALS', 'Email/mobile or password is incorrect');
+const staffOnly = () =>
+  new AppError(HttpStatus.FORBIDDEN, 'STAFF_ONLY', 'This portal is for Zolo staff. Sign in on the shop instead.');
 const sessionExpired = () =>
   new AppError(HttpStatus.UNAUTHORIZED, 'SESSION_EXPIRED', 'Your session has ended. Please sign in again.');
 
@@ -54,6 +61,7 @@ export class AuthController {
   constructor(
     private readonly credentials: CredentialsService,
     private readonly tokens: TokenService,
+    private readonly users: UsersRepository,
   ) {}
 
   @Public()
@@ -64,8 +72,9 @@ export class AuthController {
     @Headers('x-client') client: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
+    if (client === 'admin') throw staffOnly(); // staff accounts are created by an admin, never self-registered
     const user = await this.credentials.register(body);
-    return deliver(res, client === 'web', { user, ...(await this.tokens.issue(user.id, { method: 'password' })) });
+    return deliver(res, client, { user, ...(await this.tokens.issue(user.id, { method: 'password' })) });
   }
 
   @Public()
@@ -79,7 +88,8 @@ export class AuthController {
   ) {
     const user = await this.credentials.verify(body.identifier, body.password);
     if (!user) throw invalidCredentials();
-    return deliver(res, client === 'web', { user, ...(await this.tokens.issue(user.id, { method: 'password' })) });
+    if (client === 'admin' && !isStaff(user.role)) throw staffOnly();
+    return deliver(res, client, { user, ...(await this.tokens.issue(user.id, { method: 'password' })) });
   }
 
   @Public()
@@ -92,11 +102,11 @@ export class AuthController {
     @Headers('cookie') cookie: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const isWeb = client === 'web';
-    const token = body.refreshToken ?? (isWeb ? readCookie(cookie, REFRESH_COOKIE) : undefined);
+    const name = cookieFor(client);
+    const token = body.refreshToken ?? (name ? readCookie(cookie, name) : undefined);
     if (!token) throw sessionExpired();
     try {
-      return deliver(res, isWeb, await this.tokens.refresh(token));
+      return deliver(res, client, await this.tokens.refresh(token));
     } catch (error) {
       if (error instanceof RefreshTokenError) throw sessionExpired();
       throw error;
@@ -113,14 +123,21 @@ export class AuthController {
     @Headers('cookie') cookie: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const isWeb = client === 'web';
-    const token = body.refreshToken ?? (isWeb ? readCookie(cookie, REFRESH_COOKIE) : undefined);
+    const name = cookieFor(client);
+    const token = body.refreshToken ?? (name ? readCookie(cookie, name) : undefined);
     if (token) await this.tokens.revoke(token);
-    if (isWeb) res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
+    if (name) res.clearCookie(name, { path: COOKIE_PATH });
   }
 
+  /** The signed-in user with their role's permissions and, for business accounts, their organisation. */
   @Get('me')
-  me(@CurrentUser() user: AuthUser) {
-    return { user };
+  async me(@CurrentUser() user: AuthUser) {
+    const { membership, ...profile } = await this.users.profile(user.id);
+    return {
+      user: profile,
+      organisation: membership ? { ...membership.organisation, memberRole: membership.role } : null,
+      permissions: permissionsFor(user.role),
+      isStaff: isStaff(user.role),
+    };
   }
 }

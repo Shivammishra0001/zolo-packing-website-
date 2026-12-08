@@ -1,20 +1,34 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api, refreshSession, session } from '@/lib/api';
-import type { AuthResponse, User } from '@/lib/types';
+import type { AuthResponse, Me, User } from '@/lib/types';
+
+export type RegisterInput = {
+  name: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  accountType?: 'PERSONAL' | 'BUSINESS';
+  business?: { companyName: string; gstin?: string };
+};
 
 type AuthState = {
   user: User | null;
+  /** The buyer's company, for business accounts. */
+  organisation: Me['organisation'];
+  /** Staff accounts belong in the admin portal; the shop points them there. */
+  isStaff: boolean;
   /** True until the first session check finishes. */
   checking: boolean;
   login: (identifier: string, password: string) => Promise<void>;
-  register: (input: { name: string; email?: string; phone?: string; password: string }) => Promise<void>;
+  register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [me, setMe] = useState<Me | null>(null);
+  const user = me?.user ?? null;
   const [checking, setChecking] = useState(true);
 
   // On load, try to resume the session from the refresh credential.
@@ -22,20 +36,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       if (await refreshSession()) {
-        const me = await api.get<{ user: User }>('/auth/me').catch(() => null);
-        if (!cancelled && me) setUser(me.user);
+        const profile = await api.get<Me>('/auth/me').catch(() => null);
+        if (!cancelled && profile) setMe(profile);
       }
       if (!cancelled) setChecking(false);
     })();
-    session.onSignedOut(() => setUser(null));
+    session.onSignedOut(() => setMe(null));
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const accept = useCallback((res: AuthResponse) => {
+  const accept = useCallback(async (res: AuthResponse) => {
     session.set(res);
-    setUser(res.user);
+    // /auth/me adds the organisation and staff flag to what sign-in returned.
+    const profile = await api.get<Me>('/auth/me').catch(() => null);
+    setMe(profile ?? { user: res.user, organisation: null, permissions: [], isStaff: res.user.role !== 'CUSTOMER' });
   }, []);
 
   const login = useCallback(
@@ -44,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const register = useCallback(
-    async (input: { name: string; email?: string; phone?: string; password: string }) =>
+    async (input: RegisterInput) =>
       accept(await api.post<AuthResponse>('/auth/register', input)),
     [accept],
   );
@@ -53,10 +69,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refreshToken = session.nativeRefreshToken();
     await api.post('/auth/logout', refreshToken ? { refreshToken } : {}).catch(() => undefined);
     session.clear();
-    setUser(null);
+    setMe(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, checking, login, register, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, organisation: me?.organisation ?? null, isStaff: me?.isStaff ?? false, checking, login, register, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

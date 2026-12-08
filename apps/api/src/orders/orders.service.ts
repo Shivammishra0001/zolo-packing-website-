@@ -1,9 +1,11 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import { CheckoutService } from '../checkout/checkout.service.js';
 import { config } from '../config.js';
 import { conflict, isUniqueViolation, notFound } from '../common/errors.js';
 import { decodeCursor, encodeCursor } from '../common/pagination.js';
+import { referenceNumber } from '../common/reference.js';
 import type { OrderStatus, Prisma } from '../generated/prisma/client.js';
 import type { PaymentSession } from '../payments/payment-provider.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -25,21 +27,19 @@ const detailInclude = {
   },
 } satisfies Prisma.OrderInclude;
 
-const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-function orderNumber(now = new Date()) {
-  const date = now.toISOString().slice(2, 10).replaceAll('-', '');
-  const suffix = Array.from(randomBytes(5), (b) => CROCKFORD[b % 32]).join('');
-  return `ZP-${date}-${suffix}`;
-}
+const orderNumber = () => referenceNumber('ZP');
 
 @Injectable()
 export class OrdersService implements OnModuleInit, OnModuleDestroy {
+  static readonly detailInclude = detailInclude;
+
   private readonly logger = new Logger(OrdersService.name);
   private sweeper?: NodeJS.Timeout;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly checkout: CheckoutService,
+    private readonly audit: AuditService,
   ) {}
 
   onModuleInit() {
@@ -66,10 +66,28 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (existing) return this.withSession(existing);
 
     const quote = await this.checkout.quote(userId, addressId);
-    const lines = quote.lines.map((l) => ({
-      skuId: l.skuId,
-      quantity: l.quantity,
-    }));
+    return this.createWithReservation({
+      userId,
+      idempotencyKey,
+      priced: quote,
+      note: 'Order placed, awaiting payment',
+    });
+  }
+
+  /**
+   * Holds stock for every line in the first warehouse that has all of it, and creates the order with its
+   * payment in the same transaction. Used by checkout and by accepted B2B quotes. Prices must already be
+   * authoritative (computed on the server); nothing here trusts the client.
+   */
+  async createWithReservation(input: {
+    userId: string;
+    idempotencyKey: string;
+    priced: PricedOrder;
+    note: string;
+    quoteVersionId?: string;
+  }) {
+    const { userId, idempotencyKey, priced: quote } = input;
+    const lines = quote.lines.map((l) => ({ skuId: l.skuId, quantity: l.quantity }));
     const warehouses = await this.prisma.warehouse.findMany({
       orderBy: { code: 'asc' },
       select: { id: true },
@@ -86,6 +104,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               userId,
               idempotencyKey,
               warehouseId: warehouse.id,
+              quoteVersionId: input.quoteVersionId,
               shippingAddress: {
                 name: quote.address.name,
                 phone: quote.address.phone,
@@ -117,12 +136,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
                   lineGstMinor: l.lineGstMinor,
                 })),
               },
-              events: {
-                create: {
-                  status: 'PENDING_PAYMENT',
-                  note: 'Order placed, awaiting payment',
-                },
-              },
+              events: { create: { status: 'PENDING_PAYMENT', note: input.note } },
               payments: {
                 create: {
                   provider: config().PAYMENT_PROVIDER,
@@ -248,6 +262,58 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Staff move an order along fulfilment, or cancel it. Each step is a conditional update on the current
+   * status, so two staff clicking at once can't apply the same step twice. Cancelling gives stock back.
+   */
+  async staffTransition(orderId: string, to: StaffOrderStatus, actorId: string, note?: string) {
+    const from: OrderStatus[] = [...STAFF_TRANSITIONS[to]];
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+      if (!order) throw notFound('Order');
+      const { count } = await tx.order.updateMany({
+        where: { id: order.id, status: { in: from } },
+        data: { status: to, ...(to === 'CANCELLED' && { reservationExpiresAt: null }) },
+      });
+      if (!count) {
+        throw conflict(
+          'INVALID_TRANSITION',
+          `An order that is ${order.status.toLowerCase().replace('_', ' ')} can't be marked ${to.toLowerCase()}`,
+          {
+            from: order.status,
+            to,
+          },
+        );
+      }
+      if (to === 'CANCELLED') {
+        const lines = order.items.map((i) => ({ skuId: i.skuId, quantity: i.quantity }));
+        if (order.status === 'PENDING_PAYMENT') await releaseAll(tx, order.warehouseId, lines);
+        else await restockAll(tx, order.warehouseId, lines);
+      }
+      const paid = order.status !== 'PENDING_PAYMENT';
+      const defaultNote: Record<StaffOrderStatus, string> = {
+        PACKED: 'Packed and ready to ship',
+        SHIPPED: 'Handed to the courier',
+        DELIVERED: 'Delivered',
+        CANCELLED: paid ? 'Cancelled by Zolo. Refund due.' : 'Cancelled by Zolo before payment',
+      };
+      await tx.orderStatusEvent.create({
+        data: { orderId: order.id, status: to, note: note?.trim() || defaultNote[to] },
+      });
+      await this.audit.record(
+        {
+          actorId,
+          action: 'order.status',
+          entity: 'Order',
+          entityId: order.id,
+          data: { from: order.status, to, note: note ?? null },
+        },
+        tx,
+      );
+      return tx.order.findUniqueOrThrow({ where: { id: order.id }, include: detailInclude });
+    });
+  }
+
   /** Unpaid orders past their hold time give their stock back. Safe to run on several instances. */
   async expireStaleReservations(now = new Date()) {
     const stale = await this.prisma.order.findMany({
@@ -306,3 +372,44 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 }
 
 class NoStockHere extends Error {}
+
+/** Statuses staff may set, and the statuses each may be reached from. Payment states are set by webhooks only. */
+export const STAFF_TRANSITIONS = {
+  PACKED: ['CONFIRMED'],
+  SHIPPED: ['PACKED'],
+  DELIVERED: ['SHIPPED'],
+  CANCELLED: ['PENDING_PAYMENT', 'CONFIRMED', 'PACKED'],
+} as const satisfies Record<string, readonly OrderStatus[]>;
+export type StaffOrderStatus = keyof typeof STAFF_TRANSITIONS;
+
+/** Everything an order needs, already priced on the server. Checkout quotes and accepted B2B quotes both fit. */
+export type PricedOrder = {
+  address: {
+    name: string;
+    phone: string;
+    line1: string;
+    line2: string | null;
+    city: string;
+    stateCode: string;
+    pincode: string;
+  };
+  lines: {
+    skuId: string;
+    productName: string;
+    productSlug: string;
+    skuCode: string;
+    skuLabel: string;
+    image: string | null;
+    quantity: number;
+    unitPriceMinor: number;
+    gstRateBps: number;
+    lineSubtotalMinor: number;
+    lineGstMinor: number;
+  }[];
+  subtotalMinor: number;
+  cgstMinor: number;
+  sgstMinor: number;
+  igstMinor: number;
+  shippingMinor: number;
+  totalMinor: number;
+};

@@ -127,5 +127,10 @@ export const api = {
 };
 
 /** A human message for any thrown value. */
-export const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+export const errorMessage = (error: unknown) => {
+  if (error instanceof ApiError && error.code === 'VALIDATION_FAILED') {
+    // "business.gstin: Enter a valid GSTIN" → "Enter a valid GSTIN"
+    return error.message.replace(/^[\w.[\]]+:\s*/, '');
+  }
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+};
