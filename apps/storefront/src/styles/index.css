@@ -1,54 +1,94 @@
 @import "tailwindcss";
 
-/* Design tokens. Use them as Tailwind classes: bg-brand-500, text-ink-900, bg-eco-50 ... */
-@theme {
+/*
+ * Design tokens from DESIGN_DOCUMENT.md §2. One source for web and the Android app.
+ * Light is the default; [data-theme="dark"] on <html> switches every token.
+ * Use them as Tailwind classes: bg-page, bg-surface, text-ink, text-muted, bg-accent, text-on-accent...
+ */
+:root {
+  --zp-accent: #7ced59;
+  --zp-accent-hover: #6bdc48;
+  --zp-on-accent: #142014;
+  --zp-page: #f7f8f9;
+  --zp-surface: #ffffff;
+  --zp-surface-2: #eff0f2;
+  --zp-ink: #17191b;
+  --zp-muted: #62666c;
+  --zp-border: #e3e5e8;
+  --zp-error: #b42335;
+  --zp-error-surface: #fdecee;
+  --zp-success: #1f7a3a;
+  --zp-nav: #202125;
+  --zp-on-nav: #f5f5f6;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --zp-page: #181920;
+  --zp-surface: #23242c;
+  --zp-surface-2: #2d2f38;
+  --zp-ink: #f5f5f6;
+  --zp-muted: #b5b7c0;
+  --zp-border: #3b3d46;
+  --zp-error: #ff8795;
+  --zp-error-surface: #3a1f25;
+  --zp-success: #7ced59;
+  --zp-nav: #101115;
+  color-scheme: dark;
+}
+
+@theme inline {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
-  /* Brand orange, from the Zolo logo */
-  --color-brand-50: #fff7ed;
-  --color-brand-100: #ffedd5;
-  --color-brand-200: #fed7aa;
-  --color-brand-300: #fdba74;
-  --color-brand-400: #fb923c;
-  --color-brand-500: #f97316;
-  --color-brand-600: #ea580c;
-  --color-brand-700: #c2410c;
+  --color-accent: var(--zp-accent);
+  --color-accent-hover: var(--zp-accent-hover);
+  --color-on-accent: var(--zp-on-accent);
+  --color-page: var(--zp-page);
+  --color-surface: var(--zp-surface);
+  --color-surface-2: var(--zp-surface-2);
+  --color-ink: var(--zp-ink);
+  --color-muted: var(--zp-muted);
+  --color-line: var(--zp-border);
+  --color-error: var(--zp-error);
+  --color-error-surface: var(--zp-error-surface);
+  --color-success: var(--zp-success);
+  --color-nav: var(--zp-nav);
+  --color-on-nav: var(--zp-on-nav);
 
-  /* Ink (navy/slate), for text and dark surfaces */
-  --color-ink-50: #f8fafc;
-  --color-ink-100: #f1f5f9;
-  --color-ink-200: #e2e8f0;
-  --color-ink-300: #cbd5e1;
-  --color-ink-400: #94a3b8;
-  --color-ink-500: #64748b;
-  --color-ink-600: #475569;
-  --color-ink-700: #334155;
-  --color-ink-800: #1e293b;
-  --color-ink-900: #0f172a;
+  /* Type scale 12/14/16/20/24/32 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
 
-  /* Eco green, for sustainability content only */
-  --color-eco-50: #f0fdf4;
-  --color-eco-100: #dcfce7;
-  --color-eco-500: #22c55e;
-  --color-eco-600: #16a34a;
-  --color-eco-700: #15803d;
-  --color-eco-900: #14532d;
+  --radius-card: 1.25rem;
 }
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
   body {
-    @apply bg-white font-sans text-ink-800 antialiased;
+    @apply bg-page font-sans text-ink antialiased;
+    -webkit-tap-highlight-color: transparent;
   }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-brand-500;
+    outline: 2px solid var(--zp-ink);
+    outline-offset: 2px;
   }
 }
 
+@utility safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 0px);
+}
+@utility safe-top {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

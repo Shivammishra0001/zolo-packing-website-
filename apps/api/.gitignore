@@ -7,3 +7,4 @@ dist
 
 # Migrations are source code (the repo root ignores *.sql dumps)
 !prisma/migrations/**/*.sql
+*.tsbuildinfo

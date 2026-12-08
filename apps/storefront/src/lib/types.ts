@@ -1,45 +1,157 @@
-// Shapes returned by the public API. Only the fields the storefront reads are listed.
+// Response shapes of the Zolo API (apps/api). Money is integer paise.
 
-export type Product = {
-  id: string
-  slug: string
-  name: string
-  category: string
-  subcategory: string
-  description: string | null
-  material: string | null
-  color: string | null
-  sizeLabel: string | null
-  gsm: number | null
-  thickness: string | null
-  printing: string | null
-  finishing: string | null
-  customizable: boolean
-  /** Integer paise. 0 means the price is given on quotation. */
-  basePriceMinor: number
-  salePriceMinor: number | null
-  moq: number
-  /** Ordered image URLs; [0] is the primary image. */
-  images: string[]
-  imageEmoji: string
-  isFeatured: boolean
-  isNewArrival: boolean
-}
+export type User = { id: string; name: string; email: string | null; phone: string | null; role: 'CUSTOMER' | 'ADMIN' };
+export type AuthResponse = { user: User; accessToken: string; refreshToken?: string };
 
-export type ProductList = {
-  products: Product[]
-  total: number
-  page?: number
-  limit?: number
-  pages?: number
-}
+export type Category = { slug: string; name: string; productCount: number; children: { slug: string; name: string }[] };
 
-export type Category = {
-  id: string
-  name: string
-  slug: string
-  description: string | null
-  image: string | null
-  productCount: number
-  subcategories: Array<{ id: string; name: string; slug: string; productCount: number }>
-}
+export type ProductListItem = {
+  id: string;
+  slug: string;
+  name: string;
+  material: string | null;
+  image: string | null;
+  customizable: boolean;
+  category: { slug: string; name: string } | null;
+  priceFromMinor: number | null;
+  moqFrom: number | null;
+  inStock: boolean;
+};
+
+export type ProductPage = { items: ProductListItem[]; total: number; nextCursor: string | null };
+
+export type Sku = {
+  id: string;
+  code: string;
+  label: string;
+  dimensionsMm: { length: number; width: number | null; height: number | null } | null;
+  ply: number | null;
+  gsm: number | null;
+  color: string | null;
+  moq: number;
+  packSize: number;
+  basePriceMinor: number;
+  gstRateBps: number;
+  tiers: { minQty: number; unitPriceMinor: number }[];
+  available: number;
+};
+
+export type ProductDetail = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  material: string | null;
+  images: string[];
+  customizable: boolean;
+  category: { slug: string; name: string } | null;
+  priceFromMinor: number | null;
+  skus: Sku[];
+};
+
+export type CartLine = {
+  skuId: string;
+  skuCode: string;
+  skuLabel: string;
+  productId: string;
+  productSlug: string;
+  productName: string;
+  image: string | null;
+  quantity: number;
+  moq: number;
+  packSize: number;
+  available: number;
+  unitPriceMinor: number;
+  gstRateBps: number;
+  lineSubtotalMinor: number;
+  problem: { code: string; message: string } | null;
+};
+
+export type Cart = { lines: CartLine[]; itemCount: number; subtotalMinor: number; canCheckout: boolean };
+
+export type Address = {
+  id: string;
+  name: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  stateCode: string;
+  pincode: string;
+  isDefault: boolean;
+};
+
+export type Quote = {
+  address: Address;
+  lines: (CartLine & { lineGstMinor: number })[];
+  subtotalMinor: number;
+  cgstMinor: number;
+  sgstMinor: number;
+  igstMinor: number;
+  gstMinor: number;
+  shippingMinor: number;
+  totalMinor: number;
+  deliveryDays: number;
+};
+
+export type OrderStatus =
+  | 'PENDING_PAYMENT'
+  | 'PAYMENT_FAILED'
+  | 'CONFIRMED'
+  | 'PACKED'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+
+export type OrderSummary = {
+  id: string;
+  number: string;
+  status: OrderStatus;
+  totalMinor: number;
+  placedAt: string;
+  itemCount: number;
+  items: { productName: string; image: string | null; quantity: number }[];
+};
+
+export type Order = {
+  id: string;
+  number: string;
+  status: OrderStatus;
+  placedAt: string;
+  shippingAddress: Omit<Address, 'id' | 'isDefault'>;
+  subtotalMinor: number;
+  cgstMinor: number;
+  sgstMinor: number;
+  igstMinor: number;
+  shippingMinor: number;
+  totalMinor: number;
+  reservationExpiresAt: string | null;
+  items: {
+    id: string;
+    productName: string;
+    productSlug: string;
+    skuLabel: string;
+    skuCode: string;
+    image: string | null;
+    quantity: number;
+    unitPriceMinor: number;
+    lineSubtotalMinor: number;
+    lineGstMinor: number;
+  }[];
+  events: { id: string; status: OrderStatus; note: string | null; at: string }[];
+  paymentSession: { provider: string; providerRef: string; sandbox: boolean; checkoutUrl: string | null } | null;
+};
+
+export type AndroidRelease = {
+  versionName: string;
+  versionCode: number;
+  fileUrl: string;
+  sizeBytes: number;
+  sha256: string;
+  minAndroidVersion: string;
+  releaseNotes: string;
+  publishedAt: string;
+} | null;
+
+export type Page<T> = { items: T[]; nextCursor: string | null };

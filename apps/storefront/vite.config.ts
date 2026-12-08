@@ -9,7 +9,7 @@ export default defineConfig({
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   server: {
-    // In development, /api calls go to the existing Express API (npm run server in the repo root).
-    proxy: { '/api': 'http://localhost:5001' },
+    // In development, /api calls go to the NestJS API in apps/api (npm run start:dev there).
+    proxy: { '/api': 'http://localhost:3000' },
   },
 })
