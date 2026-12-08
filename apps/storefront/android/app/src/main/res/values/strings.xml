@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zolo Packing</string>
+    <string name="title_activity_main">Zolo Packing</string>
+    <string name="package_name">com.zolopacking.app</string>
+    <string name="custom_url_scheme">com.zolopacking.app</string>
+</resources>
