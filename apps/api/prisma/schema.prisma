@@ -1,0 +1,368 @@
+// Zolo Packing database schema.
+//
+// Rules that hold everywhere:
+// - Ids are UUIDs.
+// - Money is integer paise (`*Minor`). Tax rates are integer basis points (1800 = 18%).
+// - Order lines snapshot the product, price and tax at placement, so later catalogue
+//   changes never rewrite history.
+// - Times are stored in UTC (timestamptz).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────── Identity ───────────────────────────────
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String?  @unique
+  phone        String?  @unique
+  name         String
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
+
+  addresses Address[]
+  cart      Cart?
+  wishlist  WishlistItem[]
+  orders    Order[]
+}
+
+/// Rotating refresh tokens, stored as SHA-256 hashes (see auth/refresh-token.store.ts).
+model RefreshToken {
+  id              String    @id // SHA-256 of the token
+  familyId        String
+  /// Not a foreign key: the store is keyed by the token library's user id string.
+  userId          String
+  createdAt       DateTime  @db.Timestamptz
+  expiresAt       DateTime  @db.Timestamptz
+  familyExpiresAt DateTime  @db.Timestamptz
+  usedAt          DateTime? @db.Timestamptz
+  claims          Json?
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([familyExpiresAt])
+}
+
+model RevokedTokenFamily {
+  familyId        String   @id
+  revokedAt       DateTime @default(now()) @db.Timestamptz
+  familyExpiresAt DateTime @db.Timestamptz
+}
+
+model Address {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  name      String
+  phone     String
+  line1     String
+  line2     String?
+  city      String
+  stateCode String // ISO 3166-2:IN subdivision code, e.g. "MH"
+  pincode   String // 6 digits
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─────────────────────────────── Catalogue ───────────────────────────────
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+model Category {
+  id        String     @id @default(uuid()) @db.Uuid
+  slug      String     @unique
+  name      String
+  sortOrder Int        @default(0)
+  parentId  String?    @db.Uuid
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Category[] @relation("CategoryTree")
+  products  Product[]
+}
+
+model Product {
+  id             String        @id @default(uuid()) @db.Uuid
+  slug           String        @unique
+  name           String
+  description    String        @default("")
+  material       String?
+  status         ProductStatus @default(DRAFT)
+  categoryId     String?       @db.Uuid
+  /// Ordered image URLs; [0] is the primary image.
+  images         String[]      @default([])
+  customizable   Boolean       @default(false)
+  /// Lowest unit price across active SKUs and tiers. Maintained by CatalogueService.refreshPriceFrom().
+  priceFromMinor Int?
+  createdAt      DateTime      @default(now()) @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @db.Timestamptz
+
+  category Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  skus     Sku[]
+  wishlist WishlistItem[]
+
+  @@index([status, createdAt])
+  @@index([status, priceFromMinor])
+  @@index([categoryId])
+}
+
+/// A sellable variant: one size/spec of a product, with its own price, MOQ and stock.
+model Sku {
+  id             String  @id @default(uuid()) @db.Uuid
+  productId      String  @db.Uuid
+  code           String  @unique
+  label          String // e.g. "12 x 10 x 6 in, 5 ply"
+  lengthMm       Int?
+  widthMm        Int?
+  heightMm       Int?
+  ply            Int?
+  gsm            Int?
+  color          String?
+  /// Minimum order quantity, in units.
+  moq            Int     @default(1)
+  /// Quantity must be a multiple of this (units per bundle).
+  packSize       Int     @default(1)
+  basePriceMinor Int
+  gstRateBps     Int     @default(1800)
+  isActive       Boolean @default(true)
+
+  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tiers      PriceTier[]
+  stock      StockLevel[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+}
+
+/// Unit price from `minQty` units upward. The highest tier at or below the quantity wins.
+model PriceTier {
+  id             String @id @default(uuid()) @db.Uuid
+  skuId          String @db.Uuid
+  minQty         Int
+  unitPriceMinor Int
+
+  sku Sku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([skuId, minQty])
+}
+
+model Warehouse {
+  id        String       @id @default(uuid()) @db.Uuid
+  code      String       @unique
+  name      String
+  pincode   String
+  stateCode String
+  stock     StockLevel[]
+}
+
+/// Available = onHand - reserved. Reservations hold stock for orders awaiting payment.
+model StockLevel {
+  id          String @id @default(uuid()) @db.Uuid
+  skuId       String @db.Uuid
+  warehouseId String @db.Uuid
+  onHand      Int    @default(0)
+  reserved    Int    @default(0)
+
+  sku       Sku       @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([skuId, warehouseId])
+}
+
+// ─────────────────────────────── Cart & wishlist ───────────────────────────────
+
+model Cart {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @unique @db.Uuid
+  updatedAt DateTime   @updatedAt @db.Timestamptz
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+}
+
+model CartItem {
+  id       String   @id @default(uuid()) @db.Uuid
+  cartId   String   @db.Uuid
+  skuId    String   @db.Uuid
+  quantity Int
+  addedAt  DateTime @default(now()) @db.Timestamptz
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  sku  Sku  @relation(fields: [skuId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, skuId])
+}
+
+model WishlistItem {
+  userId    String   @db.Uuid
+  productId String   @db.Uuid
+  addedAt   DateTime @default(now()) @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+}
+
+// ─────────────────────────────── Delivery ───────────────────────────────
+
+/// Pincodes Zolo delivers to, with the shipping charge and promised days.
+model ServiceablePincode {
+  pincode        String  @id
+  stateCode      String
+  city           String
+  deliveryDays   Int
+  shippingMinor  Int
+  /// Orders at or above this subtotal ship free. Null = never free.
+  freeAboveMinor Int?
+  isActive       Boolean @default(true)
+}
+
+// ─────────────────────────────── Orders & payments ───────────────────────────────
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAYMENT_FAILED
+  CONFIRMED
+  PACKED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  EXPIRED
+}
+
+model Order {
+  id                   String      @id @default(uuid()) @db.Uuid
+  number               String      @unique // human reference, e.g. ZP-20261208-7F3K
+  userId               String      @db.Uuid
+  status               OrderStatus @default(PENDING_PAYMENT)
+  /// Client-supplied key: a retried "place order" returns the same order.
+  idempotencyKey       String
+  /// Delivery address as it was at placement.
+  shippingAddress      Json
+  subtotalMinor        Int
+  cgstMinor            Int
+  sgstMinor            Int
+  igstMinor            Int
+  shippingMinor        Int
+  totalMinor           Int
+  /// Stock is held until this time while payment is pending.
+  reservationExpiresAt DateTime?   @db.Timestamptz
+  warehouseId          String      @db.Uuid
+  placedAt             DateTime    @default(now()) @db.Timestamptz
+  updatedAt            DateTime    @updatedAt @db.Timestamptz
+
+  user     User               @relation(fields: [userId], references: [id])
+  items    OrderItem[]
+  payments Payment[]
+  events   OrderStatusEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, placedAt])
+  @@index([status, reservationExpiresAt])
+}
+
+model OrderItem {
+  id                String  @id @default(uuid()) @db.Uuid
+  orderId           String  @db.Uuid
+  skuId             String  @db.Uuid
+  productName       String
+  productSlug       String
+  skuCode           String
+  skuLabel          String
+  image             String?
+  quantity          Int
+  unitPriceMinor    Int
+  gstRateBps        Int
+  lineSubtotalMinor Int
+  lineGstMinor      Int
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku   Sku   @relation(fields: [skuId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderStatusEvent {
+  id      String      @id @default(uuid()) @db.Uuid
+  orderId String      @db.Uuid
+  status  OrderStatus
+  note    String?
+  at      DateTime    @default(now()) @db.Timestamptz
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, at])
+}
+
+enum PaymentStatus {
+  CREATED
+  SUCCEEDED
+  FAILED
+}
+
+model Payment {
+  id          String        @id @default(uuid()) @db.Uuid
+  orderId     String        @db.Uuid
+  provider    String // "sandbox" until a real provider is configured
+  providerRef String        @unique
+  status      PaymentStatus @default(CREATED)
+  amountMinor Int
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @db.Timestamptz
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+/// Every verified payment webhook, keyed by the provider's event id: a replay is ignored.
+model PaymentEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  provider   String
+  eventId    String
+  type       String
+  payload    Json
+  receivedAt DateTime @default(now()) @db.Timestamptz
+
+  @@unique([provider, eventId])
+}
+
+// ─────────────────────────────── App releases ───────────────────────────────
+
+/// A published Android build. Only signed, checked builds are inserted here.
+model AppRelease {
+  id                String   @id @default(uuid()) @db.Uuid
+  platform          String   @default("android")
+  versionName       String
+  versionCode       Int
+  fileUrl           String // HTTPS URL of the immutable APK
+  sizeBytes         Int
+  sha256            String
+  minAndroidVersion String
+  releaseNotes      String   @default("")
+  isActive          Boolean  @default(false)
+  publishedAt       DateTime @default(now()) @db.Timestamptz
+
+  @@unique([platform, versionCode])
+}
