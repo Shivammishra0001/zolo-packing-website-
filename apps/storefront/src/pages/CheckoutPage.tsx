@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, FlaskConical, MapPin, Plus } from 'lucide-react';
+import { Check, MapPin, Plus } from 'lucide-react';
 import { useCart } from '@/context/cart';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { cn, formatPaise } from '@/lib/format';
@@ -11,6 +11,7 @@ import { Page } from '@/components/ui/Page';
 import { Sheet } from '@/components/ui/Sheet';
 import { ErrorState, InlineError, Spinner } from '@/components/ui/Status';
 import { AddressForm } from '@/components/sections/AddressForm';
+import { PaymentPanel } from '@/components/sections/PaymentPanel';
 import { TotalsCard } from '@/components/sections/TotalsCard';
 
 /**
@@ -38,7 +39,6 @@ export default function CheckoutPage() {
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
-  const [paying, setPaying] = useState<'succeeded' | 'failed' | null>(null);
 
   const list = addresses.data?.items ?? [];
   const selected = addressId ?? list.find((a) => a.isDefault)?.id ?? list[0]?.id ?? null;
@@ -75,21 +75,6 @@ export default function CheckoutPage() {
     }
   };
 
-  /** Sandbox only: the API signs a test payment event and runs it through the real webhook. */
-  const simulatePayment = async (outcome: 'succeeded' | 'failed') => {
-    if (!order?.paymentSession) return;
-    setPaying(outcome);
-    try {
-      await api.post(`/payments/sandbox/${order.paymentSession.providerRef}/simulate`, { outcome });
-      checkoutKey(true);
-      await refreshCart();
-      navigate(`/orders/${order.id}`, { replace: true });
-    } catch (e) {
-      setPlaceError(errorMessage(e));
-      setPaying(null);
-    }
-  };
-
   if (addresses.status === 'loading') return <Spinner label="Loading checkout" />;
   if (addresses.status === 'error') return <Page title="Checkout" back><ErrorState message={addresses.error} onRetry={addresses.reload} /></Page>;
 
@@ -97,41 +82,15 @@ export default function CheckoutPage() {
   if (order?.paymentSession) {
     return (
       <Page title="Payment" back>
-        <div className="mx-auto max-w-md space-y-4">
-          <div className="rounded-card bg-surface p-5 text-center">
-            <p className="text-sm text-muted">Order {order.number}</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums">{formatPaise(order.totalMinor)}</p>
-            {order.reservationExpiresAt && (
-              <p className="mt-2 text-xs text-muted">
-                Stock is held until {new Date(order.reservationExpiresAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}.
-              </p>
-            )}
-          </div>
-          {order.paymentSession.sandbox ? (
-            <div className="rounded-card border-2 border-dashed border-line p-5">
-              <p className="flex items-center gap-2 font-semibold">
-                <FlaskConical className="size-5" aria-hidden /> Test payment
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                No payment provider is connected yet, so no money moves. Choose an outcome to test the order flow.
-              </p>
-              <div className="mt-4 flex flex-col gap-2">
-                <Button size="lg" onClick={() => simulatePayment('succeeded')} loading={paying === 'succeeded'} disabled={paying !== null}>
-                  Simulate successful payment
-                </Button>
-                <Button variant="danger" onClick={() => simulatePayment('failed')} loading={paying === 'failed'} disabled={paying !== null}>
-                  Simulate failed payment
-                </Button>
-              </div>
-            </div>
-          ) : (
-            order.paymentSession.checkoutUrl && (
-              <Button size="lg" block onClick={() => (window.location.href = order.paymentSession!.checkoutUrl!)}>
-                Continue to payment
-              </Button>
-            )
-          )}
-          <InlineError message={placeError} />
+        <div className="mx-auto max-w-md">
+          <PaymentPanel
+            order={order}
+            onDone={async () => {
+              checkoutKey(true);
+              await refreshCart();
+              navigate(`/orders/${order.id}`, { replace: true });
+            }}
+          />
         </div>
       </Page>
     );

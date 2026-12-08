@@ -56,6 +56,16 @@ semantic classes, never raw hex: `bg-page`, `bg-surface`, `bg-surface-2`, `text-
 `border-line`, `bg-accent` / `text-on-accent` (lime `#7CED59`), `bg-nav` / `text-on-nav`, `text-error`.
 The theme follows the system setting until the user picks one on the Profile screen.
 
+## Accounts
+
+- **Personal or business.** Sign-up asks "I'm buying for myself / a business". Business accounts add a company
+  name and an optional GSTIN (format checked here, state code and check character checked by the API), and
+  the profile shows the company.
+- **Bulk quotes** (`/quotes`): any signed-in buyer can request a quote, also from a product page. When Zolo
+  replies, the buyer accepts the latest version, picks an address in the quoted PIN code, and pays like any
+  other order.
+- **Staff accounts** see a note on their profile pointing to the admin portal (`VITE_ADMIN_URL`).
+
 ## Sign-in
 
 - **Web:** the access token lives in memory; the refresh token is an HttpOnly, SameSite=Strict cookie

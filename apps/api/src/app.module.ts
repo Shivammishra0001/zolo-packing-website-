@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AdminModule } from './admin/admin.module.js';
+import { AuditModule } from './audit/audit.service.js';
 import { AddressesModule } from './addresses/addresses.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CartModule } from './cart/cart.module.js';
@@ -11,12 +13,14 @@ import { HealthModule } from './health/health.controller.js';
 import { OrdersModule } from './orders/orders.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RfqsModule } from './rfqs/rfqs.module.js';
 import { ReleasesModule } from './releases/releases.controller.js';
 import { WishlistModule } from './wishlist/wishlist.module.js';
 
 @Module({
   imports: [
     PrismaModule,
+    AuditModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: Number(process.env.THROTTLE_LIMIT ?? 300) }],
     }),
@@ -30,6 +34,8 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     OrdersModule,
     PaymentsModule,
     ReleasesModule,
+    RfqsModule,
+    AdminModule,
   ],
   providers: [
     ThrottlerGuard,

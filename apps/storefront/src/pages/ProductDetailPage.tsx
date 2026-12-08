@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, Heart } from 'lucide-react';
 import { useAuth } from '@/context/auth';
 import { useCart } from '@/context/cart';
@@ -211,6 +211,12 @@ function ProductView({ product }: { product: ProductDetail }) {
           </div>
           <p className="mt-2 text-xs text-muted">
             Minimum {formatNumber(sku.moq)} units{sku.packSize > 1 && `, in packs of ${formatNumber(sku.packSize)}`}.
+          </p>
+          <p className="mt-3 text-sm">
+            Need more, a custom size or printing?{' '}
+            <Link to={`/quotes/new?product=${product.slug}&sku=${sku.id}`} className="font-semibold underline underline-offset-4">
+              Request a bulk quote
+            </Link>
           </p>
 
           {product.description && <p className="mt-5 text-sm leading-relaxed text-muted">{product.description}</p>}

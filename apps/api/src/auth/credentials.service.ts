@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PasswordHasher } from '@nestjs/authentication';
 import { conflict, isUniqueViolation } from '../common/errors.js';
-import { normalizeIndianMobile } from '../addresses/india.js';
+import { gstinState, normalizeIndianMobile } from '../addresses/india.js';
 import type { RegisterInput } from './auth.schemas.js';
 import { UsersRepository } from './users.repository.js';
 
@@ -19,10 +19,19 @@ export class CredentialsService {
         email: input.email,
         phone: input.phone,
         passwordHash: await this.passwordHasher.hash(input.password),
+        accountType: input.accountType,
+        organisation:
+          input.accountType === 'BUSINESS' && input.business
+            ? {
+                name: input.business.companyName,
+                gstin: input.business.gstin,
+                stateCode: input.business.gstin ? (gstinState(input.business.gstin) ?? undefined) : undefined,
+              }
+            : undefined,
       });
     } catch (error) {
       if (isUniqueViolation(error))
-        throw conflict('ACCOUNT_EXISTS', 'An account with this email or mobile already exists');
+        throw conflict('ACCOUNT_EXISTS', 'An account with this email, mobile or GSTIN already exists');
       throw error;
     }
   }

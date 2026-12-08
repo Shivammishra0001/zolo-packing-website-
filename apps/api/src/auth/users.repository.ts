@@ -8,6 +8,7 @@ const publicFields = {
   email: true,
   phone: true,
   role: true,
+  accountType: true,
 } as const;
 
 /** The only place that reads password hashes. Everything else gets an AuthUser. */
@@ -34,8 +35,36 @@ export class UsersRepository {
     return { user: user as AuthUser, passwordHash };
   }
 
-  create(data: { name: string; email?: string; phone?: string; passwordHash: string }): Promise<AuthUser> {
-    return this.prisma.user.create({ data, select: publicFields });
+  /** Creates the user, and for a business account its organisation with the user as owner, in one write. */
+  create(data: {
+    name: string;
+    email?: string;
+    phone?: string;
+    passwordHash: string;
+    accountType: 'PERSONAL' | 'BUSINESS';
+    organisation?: { name: string; gstin?: string; stateCode?: string };
+  }): Promise<AuthUser> {
+    const { organisation, ...user } = data;
+    return this.prisma.user.create({
+      data: {
+        ...user,
+        ...(organisation && { membership: { create: { role: 'OWNER', organisation: { create: organisation } } } }),
+      },
+      select: publicFields,
+    });
+  }
+
+  /** The profile the apps show: role, permissions and (for business accounts) the organisation. */
+  profile(id: string) {
+    return this.prisma.user.findUniqueOrThrow({
+      where: { id },
+      select: {
+        ...publicFields,
+        membership: {
+          select: { role: true, organisation: { select: { id: true, name: true, gstin: true, stateCode: true } } },
+        },
+      },
+    });
   }
 
   updatePasswordHash(id: string, passwordHash: string) {

@@ -1,0 +1,3 @@
+@import "tailwindcss";
+/* Shared tokens, base styles and utilities for every Zolo web app. */
+@import "../../../../packages/design-tokens/tokens.css";

@@ -11,12 +11,12 @@ import { Page } from '@/components/ui/Page';
 import { ErrorState, SkeletonCard } from '@/components/ui/Status';
 import { ProductGrid } from '@/components/sections/ProductCard';
 
-/** Shortcuts named in the design. Only "Shop" is live; the rest are labelled until their phase ships. */
-const shortcuts = [
+/** Shortcuts named in the design. Live ones link; the rest are labelled until their phase ships. */
+const shortcuts: { label: string; icon: typeof Boxes; to?: string; phase?: 'P1' | 'P2' }[] = [
+  { label: 'Bulk quote', icon: Building2, to: '/quotes/new' },
   { label: 'Startup kits', icon: Boxes, phase: 'P1' },
   { label: 'Custom', icon: Palette, phase: 'P1' },
   { label: 'Recycle', icon: Recycle, phase: 'P2' },
-  { label: 'Enterprise', icon: Building2, phase: 'P3' },
 ];
 
 export default function HomePage() {
@@ -81,15 +81,27 @@ export default function HomePage() {
           Services
         </h2>
         <ul className="grid grid-cols-4 gap-2">
-          {shortcuts.map(({ label, icon: Icon, phase }) => (
-            <li key={label} className="flex flex-col items-center gap-1.5 text-center" aria-label={`${label}, coming soon`}>
-              <span className="flex size-14 items-center justify-center rounded-full bg-surface">
-                <Icon className="size-6" aria-hidden />
-              </span>
-              <span className="text-xs font-medium">{label}</span>
-              <span className="text-[10px] font-medium text-muted">Coming {phase === 'P1' ? 'soon' : 'later'}</span>
-            </li>
-          ))}
+          {shortcuts.map(({ label, icon: Icon, phase, to }) =>
+            to ? (
+              <li key={label}>
+                <Link to={to} className="flex flex-col items-center gap-1.5 text-center">
+                  <span className="flex size-14 items-center justify-center rounded-full bg-accent text-on-accent">
+                    <Icon className="size-6" aria-hidden />
+                  </span>
+                  <span className="text-xs font-medium">{label}</span>
+                  <span className="text-[10px] font-medium text-muted">For businesses</span>
+                </Link>
+              </li>
+            ) : (
+              <li key={label} className="flex flex-col items-center gap-1.5 text-center" aria-label={`${label}, coming soon`}>
+                <span className="flex size-14 items-center justify-center rounded-full bg-surface">
+                  <Icon className="size-6" aria-hidden />
+                </span>
+                <span className="text-xs font-medium">{label}</span>
+                <span className="text-[10px] font-medium text-muted">Coming {phase === 'P1' ? 'soon' : 'later'}</span>
+              </li>
+            ),
+          )}
         </ul>
       </section>
 
