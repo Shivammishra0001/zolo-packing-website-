@@ -41,6 +41,7 @@ import Reports from "./pages/Reports";
 // Growth
 import CMS from "./pages/CMS";
 import Marketing from "./pages/Marketing";
+import MarketplaceListings from "./pages/MarketplaceListings";
 
 // System
 import AuditLogs from "./pages/AuditLogs";
@@ -96,6 +97,8 @@ export default function AdminRoutes() {
         <Route path="catalog/categories/:id" element={<CategoryProductsPage />} />
         <Route path="catalog/:id" element={<ProductDetail />} />
         <Route path="templates" element={<PackagingTemplates />} />
+        {/* Zolo Marketplace — the public micro-business directory (consent-gated). */}
+        <Route path="marketplace" element={<MarketplaceListings />} />
 
         {/* Operations */}
         <Route path="artwork" element={<Artwork />} />

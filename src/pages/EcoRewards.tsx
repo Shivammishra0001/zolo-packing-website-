@@ -34,13 +34,13 @@ import { ecoCreditsApi, fmtQty, recyclingApi, type RecyclingProgram } from "../l
 
 /* =========================================================
    ECO REWARDS — the one sustainability / circular-economy page.
-   Route: /eco-rewards (/sustainability redirects here — see App.tsx).
+   Route: /zolo-rewards (/eco-rewards and /sustainability redirect here — see App.tsx).
 
    Visual target: the supplied reference screenshot (sections, proportions,
    spacing and colours are matched to it; the global announcement bar,
    header and footer are the site-wide components and are reused as-is).
    Data: the impact statistics, five-step loop and membership tiers are the
-   page's existing content. The Eco Wallet reads the customer's REAL balance
+   page's existing content. The Zolo Wallet reads the customer's REAL balance
    from GET /eco-credits (the Eco Credit ledger).
 
    Actions:
@@ -158,7 +158,7 @@ function LiveRates() {
   );
 }
 
-/* ---------- Eco Wallet (real balance from the points ledger) ---------- */
+/* ---------- Zolo Wallet (real balance from the points ledger) ---------- */
 
 function EcoWalletMini() {
   const { isAuthenticated, authReady, openAuthModal } = useAuthSession();
@@ -180,8 +180,8 @@ function EcoWalletMini() {
   const progress = next ? Math.min(100, Math.round(((state.balance - tier.min) / (next.min - tier.min)) * 100)) : 100;
 
   return (
-    <aside aria-label="Your Eco Wallet" className="mt-5 rounded-xl border border-[var(--zolo-border)] bg-white p-4">
-      <p className="inline-flex items-center gap-2 text-[12px] font-bold text-[var(--zolo-green)]"><WalletCards className="h-4 w-4" aria-hidden /> Your Eco Wallet</p>
+    <aside aria-label="Your Zolo Wallet" className="mt-5 rounded-xl border border-[var(--zolo-border)] bg-white p-4">
+      <p className="inline-flex items-center gap-2 text-[12px] font-bold text-[var(--zolo-green)]"><WalletCards className="h-4 w-4" aria-hidden /> Your Zolo Wallet</p>
       {!isAuthenticated ? (
         <p className="mt-1.5 text-[13px] leading-5 text-[var(--zolo-muted)]">
           <button type="button" onClick={() => openAuthModal({ tab: "login" })} className="rounded font-bold text-[var(--zolo-orange-dark)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--zolo-orange)]">Sign in</button> to see your points and membership level.
@@ -218,8 +218,8 @@ export default function EcoRewards() {
     const prevTitle = document.title;
     const meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     const prevDesc = meta?.getAttribute("content") ?? null;
-    document.title = "ZOLO Eco Rewards | Sustainable Packaging & Recycling";
-    meta?.setAttribute("content", "Give your packaging a second life with ZOLO. Sell reusable packaging, explore reuse options, recycle eligible materials and earn Eco Rewards.");
+    document.title = "Zolo Rewards | Sustainable Packaging & Recycling";
+    meta?.setAttribute("content", "Give your packaging a second life with ZOLO. Sell reusable packaging, explore reuse options, recycle eligible materials and earn Zolo Rewards.");
     return () => {
       document.title = prevTitle;
       if (meta && prevDesc !== null) meta.setAttribute("content", prevDesc);
@@ -270,7 +270,7 @@ export default function EcoRewards() {
             <div className="mt-6 flex flex-wrap gap-3">
               <Link to="/contact?topic=partnership" className={btnOrange}><Package className="h-[18px] w-[18px]" aria-hidden /> Sell Packaging</Link>
               <button type="button" onClick={startRecycling} className={btnNavy}><Recycle className="h-[18px] w-[18px]" aria-hidden /> Recycle &amp; Earn</button>
-              <a href="#membership" className={btnOutline}><Gift className="h-[18px] w-[18px] text-[var(--zolo-orange)]" aria-hidden /> Explore Eco Rewards</a>
+              <a href="#membership" className={btnOutline}><Gift className="h-[18px] w-[18px] text-[var(--zolo-orange)]" aria-hidden /> Explore Zolo Rewards</a>
             </div>
             <ul className="mt-7 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4 sm:gap-x-4" aria-label="Why it matters">
               {heroBenefits.map(({ icon: Icon, label }) => (
@@ -408,7 +408,7 @@ export default function EcoRewards() {
       <section id="membership" className="py-8 lg:py-9">
         <div className="shell grid gap-7 lg:grid-cols-[minmax(0,0.78fr)_minmax(0,3.2fr)] lg:gap-8">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={viewportOnce}>
-            <Eyebrow>Eco Rewards Membership</Eyebrow>
+            <Eyebrow>Zolo Rewards Membership</Eyebrow>
             <h2 className="mt-2 font-display text-[30px] font-extrabold leading-[1.1] tracking-[-0.02em] sm:text-[33px]">Grow Your Impact.<br />Unlock More.</h2>
             <p className="mt-3 text-[14px] leading-[1.55] text-[#475569]">Your contribution moves you through membership levels with better benefits.</p>
             <a href="#actions" className={`${btnOutlineOrange} ${btnSm} mt-6`}>Explore All Benefits <ArrowRight className="h-4 w-4" aria-hidden /></a>

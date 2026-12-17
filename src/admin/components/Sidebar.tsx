@@ -68,6 +68,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/returns", label: "Returns & Recycling", icon: Recycle },
       { to: "/admin/reports", label: "Reports", icon: ReceiptText },
       { to: "/admin/marketing", label: "Marketing", icon: Megaphone },
+      { to: "/admin/marketplace", label: "Marketplace", icon: Store },
     ],
   },
   {

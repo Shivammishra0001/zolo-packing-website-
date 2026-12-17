@@ -195,7 +195,7 @@ export async function expireForUser(tx, userId, settings, now = new Date()) {
 export async function runExpiry(adminId) {
   const settings = await getSettingsRow();
   if (!settings.creditExpiryEnabled || !settings.creditExpiryDays) {
-    throw conflict("Credit expiry is switched off in Eco Reward Settings", "EXPIRY_DISABLED");
+    throw conflict("Credit expiry is switched off in Zolo Rewards Settings", "EXPIRY_DISABLED");
   }
   const holders = await prisma.ecoCreditTransaction.findMany({ distinct: ["userId"], select: { userId: true } });
   let customers = 0; let credits = 0;
@@ -266,7 +266,7 @@ export async function redeem(userId, body = {}) {
 
   const result = await prisma.$transaction(async (tx) => {
     const settings = await getSettingsRow(tx);
-    if (!rewardReady(settings)) throw conflict("Eco Rewards are not available right now", "REWARDS_DISABLED");
+    if (!rewardReady(settings)) throw conflict("Zolo Rewards are not available right now", "REWARDS_DISABLED");
     if (units > settings.maxUnitsPerRedemption) {
       throw badRequest(`You can combine at most ${settings.maxUnitsPerRedemption} reward(s) into one coupon`, "TOO_MANY_UNITS");
     }
@@ -287,7 +287,7 @@ export async function redeem(userId, body = {}) {
     const categoryIds = settings.appliesTo === "categories"
       ? (await tx.category.findMany({ where: { id: { in: settings.categoryIds }, deletedAt: null }, select: { id: true } })).map((c) => c.id) : [];
     if ((settings.appliesTo === "products" && !productIds.length) || (settings.appliesTo === "categories" && !categoryIds.length)) {
-      throw conflict("Eco Rewards are not available right now", "REWARDS_MISCONFIGURED");
+      throw conflict("Zolo Rewards are not available right now", "REWARDS_MISCONFIGURED");
     }
 
     let code = newRewardCode();
@@ -297,7 +297,7 @@ export async function redeem(userId, body = {}) {
     const coupon = await tx.coupon.create({
       data: {
         code,
-        name: `Eco Reward — ${inr(valueMinor)} off`,
+        name: `Zolo Rewards — ${inr(valueMinor)} off`,
         description: `Redeemed for ${cost} Eco Credits`,
         discountType: "flat",
         discountValue: valueMinor,
@@ -329,7 +329,7 @@ export async function redeem(userId, body = {}) {
   });
 
   try {
-    await notify({ userId, type: "eco_credits.redeemed", title: "Eco Reward coupon ready", body: `${result.coupon.code} — ${inr(result.coupon.discountValue)} off. Use it at checkout.`, entityType: "Coupon", entityId: result.coupon.id });
+    await notify({ userId, type: "eco_credits.redeemed", title: "Zolo Rewards coupon ready", body: `${result.coupon.code} — ${inr(result.coupon.discountValue)} off. Use it at checkout.`, entityType: "Coupon", entityId: result.coupon.id });
   } catch (e) { console.error("[eco-credits] notification failed:", e.message); }
   return { coupon: shapeRewardCoupon(result.coupon), creditsSpent: result.cost, balance: result.entry.balanceAfter };
 }
@@ -376,7 +376,7 @@ export async function revokeRewardCoupon(adminId, couponId, { reason } = {}) {
   if (why.length < 3) throw issue("reason", "A reason is required");
   return prisma.$transaction(async (tx) => {
     const coupon = await tx.coupon.findFirst({ where: { id: couponId, source: "eco_reward" } });
-    if (!coupon) throw notFound("Eco Reward coupon not found");
+    if (!coupon) throw notFound("Zolo Rewards coupon not found");
     if (coupon.deletedAt) throw conflict("This coupon was already revoked", "ALREADY_REVOKED");
     if (coupon.usedCount > 0) throw conflict("This coupon has already been used and cannot be reversed", "COUPON_USED");
     const redemption = await tx.ecoCreditTransaction.findFirst({ where: { type: "REDEMPTION", source: "Coupon", referenceId: coupon.id } });

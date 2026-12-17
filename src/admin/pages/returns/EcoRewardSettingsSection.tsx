@@ -11,7 +11,7 @@ import { hydrateCatalog, useCatalog } from "../../catalog-store";
 import { hydrateCategories, useCategories } from "../../categories-store";
 import { EntityPicker, errorsFrom, Field, FIELD, FIELD_ERR, Section, SwitchRow, type FormErrors, type PickOption } from "../marketing/shared";
 
-// Eco Reward Settings — how Eco Credits become a coupon in the EXISTING coupon
+// Zolo Rewards Settings — how Eco Credits become a coupon in the EXISTING coupon
 // system. Stored in the database (one settings row); nothing here has a built-in
 // value, and redemption stays off until it is switched on and filled in.
 
@@ -79,7 +79,7 @@ export default function EcoRewardSettingsSection() {
         creditExpiryEnabled: v.expiryEnabled, creditExpiryDays: v.expiryDays.trim() ? Number(v.expiryDays) : null,
       }));
       setErrors({});
-      toast.success("Eco Reward settings saved", v.enabled ? "Customers can redeem Eco Credits with these rules." : "Redemption is switched off.");
+      toast.success("Zolo Rewards settings saved", v.enabled ? "Customers can redeem Eco Credits with these rules." : "Redemption is switched off.");
     } catch (err) { setErrors(errorsFrom(err, "Could not save the settings.")); }
     finally { setSaving(false); }
   };
@@ -90,10 +90,10 @@ export default function EcoRewardSettingsSection() {
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate>
       <Panel
-        title={<span className="flex flex-wrap items-center gap-2">Eco Reward Settings <Badge tone={loaded.ready ? "success" : "neutral"} dot>{loaded.ready ? "Live" : loaded.enabled ? "Incomplete" : "Off"}</Badge></span>}
+        title={<span className="flex flex-wrap items-center gap-2">Zolo Rewards Settings <Badge tone={loaded.ready ? "success" : "neutral"} dot>{loaded.ready ? "Live" : loaded.enabled ? "Incomplete" : "Off"}</Badge></span>}
       >
         <div className="space-y-7">
-          <SwitchRow title="Enable Eco Rewards" hint="Lets customers turn Eco Credits into a personal coupon. Earning credits from recycling works regardless of this switch." checked={v.enabled} onChange={(x) => set("enabled", x)} />
+          <SwitchRow title="Enable Zolo Rewards" hint="Lets customers turn Eco Credits into a personal coupon. Earning credits from recycling works regardless of this switch." checked={v.enabled} onChange={(x) => set("enabled", x)} />
 
           <Section title="Conversion" hint="These two numbers ARE the exchange rate. They are shown to customers exactly as entered.">
             <div className="grid items-end gap-4 sm:grid-cols-[1fr_auto_1fr]">

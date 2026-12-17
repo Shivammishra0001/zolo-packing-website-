@@ -28,7 +28,7 @@ const TABS = [
   { key: "recycling", label: "Recycling Requests", icon: Recycle },
   { key: "rules", label: "Recycling Rules", icon: Scale },
   { key: "eco-credits", label: "Eco Credits", icon: Coins },
-  { key: "eco-settings", label: "Eco Reward Settings", icon: Gift },
+  { key: "eco-settings", label: "Zolo Rewards Settings", icon: Gift },
 ];
 const pathFor = (key: string) => (key === "overview" ? "/admin/returns" : `/admin/returns/${key}`);
 

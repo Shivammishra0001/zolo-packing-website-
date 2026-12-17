@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import heroVideo from "../../../images/banner-video .mp4";
-import heroBanner from "../../../images/Zolo Packing Startup Solutions Collage.png";
+import heroBanner from "../../../images/banner-4.png";
 
 // ============================================================
 // HomeHero — the video carousel.

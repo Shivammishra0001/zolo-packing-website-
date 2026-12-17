@@ -24,6 +24,8 @@ import { adminSettingsRouter } from "./routes/settings.mjs";
 import { adminCouponsRouter, adminCampaignsRouter, publicCampaignsRouter } from "./routes/marketing.mjs";
 import { publicRecyclingRouter, recyclingRouter, ecoCreditsRouter, adminRecyclingRouter, adminEcoCreditsRouter } from "./routes/recycling.mjs";
 import { adminPaymentRequestsRouter, buyerPaymentRequestsRouter, publicPayRouter } from "./routes/payment-requests.mjs";
+import { publicStartupHandRouter, startupHandRouter, adminStartupHandRouter } from "./routes/startup-hand.mjs";
+import { publicMarketplaceRouter, adminMarketplaceRouter } from "./routes/marketplace-listings.mjs";
 
 export function createApp() {
   const app = express();
@@ -165,6 +167,9 @@ export function createApp() {
   app.use(`${API}/campaigns`, publicCampaignsRouter);
   // What can be recycled + what it earns (live rules/settings) — public too.
   app.use(`${API}/recycling`, publicRecyclingRouter);
+  app.use(`${API}/startup-hand`, publicStartupHandRouter);
+  // Marketplace business directory — public, BEFORE the buyer-guarded root router.
+  app.use(`${API}/marketplace`, publicMarketplaceRouter);
 
   // Authenticated areas
   app.use(`${API}/notifications`, authenticate, notificationsRouter);
@@ -175,6 +180,7 @@ export function createApp() {
   // Recycling requests + the Eco Credit wallet — owner-scoped in the services.
   app.use(`${API}/recycling`, authenticate, requireBuyer, recyclingRouter);
   app.use(`${API}/eco-credits`, authenticate, requireBuyer, ecoCreditsRouter);
+  app.use(`${API}/startup-hand`, authenticate, requireBuyer, startupHandRouter);
   app.use(API, authenticate, requireBuyer, orderRouter); // /checkout/*, /orders/*
   // requireWritableSupplier runs AFTER loadSupplierOrg (it reads the profile it
   // attaches) and blocks writes from a SUSPENDED/REJECTED/INACTIVE supplier.
@@ -195,6 +201,8 @@ export function createApp() {
   app.use(`${API}/admin/returns`, authenticate, requireAdmin, adminReturnsRouter);
   app.use(`${API}/admin/recycling`, authenticate, requireAdmin, adminRecyclingRouter);
   app.use(`${API}/admin/eco-credits`, authenticate, requireAdmin, adminEcoCreditsRouter);
+  app.use(`${API}/admin/startup-hand`, authenticate, requireAdmin, adminStartupHandRouter);
+  app.use(`${API}/admin/marketplace`, authenticate, requireAdmin, adminMarketplaceRouter);
 
   // Admin settings (payment methods, notifications) + payment requests.
   app.use(`${API}/admin/settings`, authenticate, requireAdmin, adminSettingsRouter);

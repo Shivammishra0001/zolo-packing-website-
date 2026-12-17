@@ -68,45 +68,49 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  memberships            OrganizationMember[]
-  sessions               Session[]
+  memberships                 OrganizationMember[]
+  sessions                    Session[]
   // audit/notification back-references
-  auditLogs              AuditLog[]              @relation("AuditActor")
-  notifications          Notification[]
+  auditLogs                   AuditLog[]                @relation("AuditActor")
+  notifications               Notification[]
   // commerce back-references
-  customer               Customer?
-  addresses              Address[]
-  orders                 Order[]
-  reviews                Review[]
-  wishlist               Wishlist?
-  cart                   Cart?
-  sellerProducts         Product[]               @relation("ProductSeller")
-  purchaseOrdersCreated  PurchaseOrder[]         @relation("PurchaseOrderCreatedBy")
-  goodsReceiptsTaken     GoodsReceipt[]          @relation("GoodsReceiptReceivedBy")
-  supplierPaymentsMade   SupplierPayment[]       @relation("SupplierPaymentPaidBy")
-  stockMovements         StockMovement[]         @relation("StockMovementActor")
-  rfqs                   Rfq[]
-  quotations             Quotation[]
-  authoredQuotations     Quotation[]             @relation("QuotationAuthor")
+  customer                    Customer?
+  addresses                   Address[]
+  orders                      Order[]
+  reviews                     Review[]
+  wishlist                    Wishlist?
+  cart                        Cart?
+  sellerProducts              Product[]                 @relation("ProductSeller")
+  purchaseOrdersCreated       PurchaseOrder[]           @relation("PurchaseOrderCreatedBy")
+  goodsReceiptsTaken          GoodsReceipt[]            @relation("GoodsReceiptReceivedBy")
+  supplierPaymentsMade        SupplierPayment[]         @relation("SupplierPaymentPaidBy")
+  stockMovements              StockMovement[]           @relation("StockMovementActor")
+  rfqs                        Rfq[]
+  quotations                  Quotation[]
+  authoredQuotations          Quotation[]               @relation("QuotationAuthor")
   // payment requests (custom payment links)
-  paymentRequests        PaymentRequest[]        @relation("PaymentRequestCustomer")
-  createdPaymentRequests PaymentRequest[]        @relation("PaymentRequestCreator")
-  notificationDeliveries NotificationDelivery[]
-  sentMessages           Message[]               @relation("MessageSender")
-  savedRequirements      SavedRequirement[]
-  rfqFiles               RfqFile[]               @relation("RfqFileUploader")
-  returnRequests         ReturnRequest[]
-  ecoCreditTransactions  EcoCreditTransaction[]
-  recyclingRequests      RecyclingRequest[]
-  assignedCoupons        Coupon[]                @relation("AssignedCoupons")
-  catalogImports         CatalogImport[]         @relation("CatalogImporter")
-  createdOrders          Order[]                 @relation("OrderCreatedBy")
-  receivedPayments       Payment[]               @relation("PaymentReceivedBy")
-  salespersonProfile     SalespersonProfile?
-  capturedOrders         Order[]                 @relation("OrderSalesperson")
-  capturedCustomers      User[]                  @relation("CustomerCapturedBy")
-  capturedBy             User?                   @relation("CustomerCapturedBy", fields: [capturedById], references: [id])
-  capturedById           String?
+  paymentRequests             PaymentRequest[]          @relation("PaymentRequestCustomer")
+  createdPaymentRequests      PaymentRequest[]          @relation("PaymentRequestCreator")
+  notificationDeliveries      NotificationDelivery[]
+  sentMessages                Message[]                 @relation("MessageSender")
+  savedRequirements           SavedRequirement[]
+  rfqFiles                    RfqFile[]                 @relation("RfqFileUploader")
+  returnRequests              ReturnRequest[]
+  ecoCreditTransactions       EcoCreditTransaction[]
+  recyclingRequests           RecyclingRequest[]
+  assignedCoupons             Coupon[]                  @relation("AssignedCoupons")
+  catalogImports              CatalogImport[]           @relation("CatalogImporter")
+  createdOrders               Order[]                   @relation("OrderCreatedBy")
+  receivedPayments            Payment[]                 @relation("PaymentReceivedBy")
+  salespersonProfile          SalespersonProfile?
+  capturedOrders              Order[]                   @relation("OrderSalesperson")
+  capturedCustomers           User[]                    @relation("CustomerCapturedBy")
+  capturedBy                  User?                     @relation("CustomerCapturedBy", fields: [capturedById], references: [id])
+  capturedById                String?
+  startupHandApplications     EntrepreneurApplication[] @relation("StartupHandApplicant")
+  startupHandCoordinating     EntrepreneurApplication[] @relation("StartupHandCoordinator")
+  startupHandPartnerEnquiries PartnerEnquiry[]          @relation("StartupHandPartnerEnquirer")
+  marketplaceBusinesses       MarketplaceBusiness[]     @relation("MarketplaceBusinessOwner")
 
   @@index([role])
   // "Customers owned by this rep" — read by the salesperson profile page.
@@ -2553,4 +2557,224 @@ model SupplierPayment {
   @@index([purchaseOrderId])
   @@index([supplierId])
   @@index([status])
+}
+
+// =============================================================================
+// Z4 BY ZOLO — STARTUP HAND (docs/STARTUP-HAND.md)
+// Business support for micro-businesses, startups, artisans and home-based
+// makers. Helping Hand is the resource-and-funding-support strand within it.
+// Phase 1: entrepreneur applications (with resource requests) and partner /
+// sponsor enquiries. Support plans, stories and shared procurement come later.
+//
+// Deliberately NOT collected here: Aadhaar, PAN, bank details or any identity
+// document. Those belong to a later, specific, approved process (payment,
+// export), never to an expression of interest.
+// =============================================================================
+
+enum StartupHandJourney {
+  IDEA // has a skill or idea, not selling yet
+  BUSINESS // already sells, wants to grow
+  SUPPORT // needs guidance, resources, mentorship or funding help (Helping Hand)
+}
+
+enum StartupHandStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  GUIDANCE_SCHEDULED
+  SUPPORT_PLAN_CREATED
+  ACTIVE_PARTICIPANT
+  COMPLETED
+  REJECTED
+  WITHDRAWN
+}
+
+// One open application per person. Identity comes from the session (userId);
+// the contact fields are a SNAPSHOT of what was typed, because the account's
+// profile can be edited later and the coordinator needs what was submitted.
+model EntrepreneurApplication {
+  id                String             @id @default(cuid())
+  applicationNumber String             @unique // Z4-2026-000001
+  userId            String
+  user              User               @relation("StartupHandApplicant", fields: [userId], references: [id])
+  status            StartupHandStatus  @default(SUBMITTED)
+  journey           StartupHandJourney
+
+  // Step 1 — about you
+  fullName          String
+  mobile            String // normalised digits
+  email             String?
+  state             String
+  cityOrVillage     String
+  pincode           String
+  preferredLanguage String  @default("hi") // hi | en
+
+  // Step 2 — about your business
+  hasExistingBusiness    Boolean   @default(false) // derived: journey BUSINESS
+  businessName           String?
+  skills                 String? // legacy: asked by the first form draft, no longer collected
+  productCategory        String
+  description            String? // short description of the idea or business
+  supportNeeded          String[] // services required — keys in services/startup-hand.mjs
+  challenges             String? // main business challenge
+  budgetRange            String? // optional band, never an exact amount
+  resourceNeeds          String[]  @default([]) // Helping Hand resource requests: machinery | equipment | ...
+  resourceDetails        String?
+  interestedInStarterKit Boolean   @default(false)
+  // Marketplace (both optional, self-declared by the applicant)
+  womenLed               Boolean   @default(false) // "my business is led by a woman" — for the Women Entrepreneur Program and the filter
+  listingConsentAt       DateTime? // when the applicant agreed to be listed on the Marketplace; null = never list
+
+  // Coordination (Phase 2 admin UI; columns exist so the state machine is complete)
+  coordinatorId   String?
+  coordinator     User?     @relation("StartupHandCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  reviewNotes     String?
+  rejectionReason String?
+  decidedAt       DateTime?
+  closedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  files   EntrepreneurApplicationFile[]
+  history EntrepreneurApplicationHistory[]
+  listing MarketplaceBusiness?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([journey])
+  @@index([state, cityOrVillage])
+}
+
+// Optional product photographs. Private storage: streamed to the owner or an
+// admin through authorised routes only, never a public URL.
+model EntrepreneurApplicationFile {
+  id            String                  @id @default(cuid())
+  applicationId String
+  application   EntrepreneurApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fileName      String
+  storageKey    String
+  mimeType      String
+  size          Int
+  uploadedById  String
+  createdAt     DateTime                @default(now())
+
+  @@index([applicationId])
+}
+
+model EntrepreneurApplicationHistory {
+  id            String                  @id @default(cuid())
+  applicationId String
+  application   EntrepreneurApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStatus    StartupHandStatus?
+  toStatus      StartupHandStatus
+  changedById   String? // null = system
+  note          String?
+  createdAt     DateTime                @default(now())
+
+  @@index([applicationId, createdAt])
+}
+
+enum PartnerType {
+  MENTOR
+  MANUFACTURER
+  DESIGNER
+  NGO
+  TRAINING_INSTITUTION
+  CORPORATE_SPONSOR
+  RESOURCE_PROVIDER // machinery, equipment, raw materials
+  EXPORT_PARTNER
+  INDIVIDUAL_SPONSOR // a person who wants to back an approved requirement
+}
+
+enum PartnerEnquiryStatus {
+  NEW
+  IN_CONVERSATION
+  ACCEPTED
+  DECLINED
+}
+
+// Partner, mentor and sponsor-interest enquiries from the public page.
+// No account is required, so the row is rate-limited at the route and holds
+// only what the enquirer typed. Never exposed by a public endpoint.
+// Sponsor interest is an expression of interest only: no money moves here.
+model PartnerEnquiry {
+  id               String               @id @default(cuid())
+  enquiryNumber    String               @unique // Z4P-2026-000001
+  partnerType      PartnerType
+  status           PartnerEnquiryStatus @default(NEW)
+  organisationName String?
+  contactName      String
+  email            String
+  phone            String?
+  city             String?
+  state            String?
+  message          String
+  // How they want to contribute (keys from the form's chips)
+  contributions    String[]
+  userId           String? // set when the enquirer was signed in
+  user             User?                @relation("StartupHandPartnerEnquirer", fields: [userId], references: [id], onDelete: SetNull)
+  internalNotes    String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([partnerType, status, createdAt])
+  @@index([email])
+}
+
+// ===========================================================================
+// ZOLO MARKETPLACE — micro-business listings (docs/MARKETPLACE.md)
+// A listing exists only for an application whose owner consented to be
+// listed, is created by staff, and is public only while PUBLISHED. Public
+// reads never return contact details. NOT the packaging supplier directory
+// (SupplierProfile is Zolo's procurement side).
+// ===========================================================================
+
+enum MarketplaceBusinessStatus {
+  DRAFT
+  PUBLISHED
+  HIDDEN
+}
+
+model MarketplaceBusiness {
+  id            String                    @id @default(cuid())
+  slug          String                    @unique
+  applicationId String                    @unique
+  application   EntrepreneurApplication   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  ownerId       String
+  owner         User                      @relation("MarketplaceBusinessOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  name          String
+  category      String // PRODUCT_CATEGORIES key in services/startup-hand.mjs
+  city          String
+  state         String
+  description   String?
+  womenLed      Boolean                   @default(false) // self-declared, copied from the application
+  status        MarketplaceBusinessStatus @default(DRAFT)
+  verifiedAt    DateTime? // staff checked the business and its products
+  verifiedById  String?
+  publishedAt   DateTime?
+  createdById   String
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  products MarketplaceProduct[]
+
+  @@index([status, category])
+  @@index([status, state])
+  @@index([ownerId])
+}
+
+model MarketplaceProduct {
+  id          String              @id @default(cuid())
+  businessId  String
+  business    MarketplaceBusiness @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  priceMinor  Int? // optional indicative price in paise; null = "price on enquiry"
+  imageKey    String // PUBLIC storage key (storage.put)
+  isActive    Boolean             @default(true)
+  sortOrder   Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([businessId, isActive, sortOrder])
 }

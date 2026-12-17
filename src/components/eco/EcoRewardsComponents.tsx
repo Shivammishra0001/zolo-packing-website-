@@ -87,7 +87,7 @@ export const rewards = [
 ];
 
 export const tiers = [
-  { name: "Green Member", points: "0 pts", discount: "2%", support: "Standard", icon: Leaf, benefits: ["Eco wallet", "Monthly missions", "Basic coupons"] },
+  { name: "Green Member", points: "0 pts", discount: "2%", support: "Standard", icon: Leaf, benefits: ["Zolo Wallet", "Monthly missions", "Basic coupons"] },
   { name: "Eco Silver", points: "2,500 pts", discount: "5%", support: "Priority queue", icon: Medal, benefits: ["Free pickup credits", "Silver badges", "Early campaigns"] },
   { name: "Eco Gold", points: "7,500 pts", discount: "8%", support: "Priority support", icon: Award, benefits: ["Reward multipliers", "Premium coupons", "Sample access"] },
   { name: "Eco Platinum", points: "15,000 pts", discount: "12%", support: "VIP desk", icon: Crown, benefits: ["Priority production", "Exclusive offers", "Sustainability reports"] },
@@ -500,26 +500,26 @@ export function EcoLandingSection() {
         <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/10 px-4 py-1.5 text-xs font-bold text-primary-200 mb-6">
-              <Leaf className="h-3.5 w-3.5" /> Zolo Eco Rewards
+              <Leaf className="h-3.5 w-3.5" /> Zolo Rewards
             </div>
             <h2 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.05]">
               Every Order Makes a Difference
             </h2>
             <p className="mt-5 text-lg text-dark-300 max-w-2xl">
-              Earn Eco Rewards while helping create a sustainable future.
+              Earn Zolo Rewards while helping create a sustainable future.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/products?search=eco" className="inline-flex items-center gap-2 rounded-full bg-primary-500 px-6 py-3 text-sm font-bold text-white hover:bg-primary-600 transition-colors">
                 Explore Eco Products
               </Link>
-              <Link to="/sustainability#recycling" className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-6 py-3 text-sm font-bold text-white hover:bg-white/15 transition-colors">
+              <Link to="/zolo-rewards#actions" className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-6 py-3 text-sm font-bold text-white hover:bg-white/15 transition-colors">
                 Learn About Recycling
               </Link>
             </div>
             <div className="mt-8 grid gap-3 sm:grid-cols-2 max-w-2xl">
               {[
-                { title: "Eco Rewards", desc: "Wallet, tiers, coupons, activities, and badges.", to: "/eco-rewards", icon: Award },
-                { title: "Sustainability", desc: "Materials, recycling, impact, and future goals.", to: "/sustainability", icon: Recycle },
+                { title: "Zolo Rewards", desc: "Wallet, tiers, coupons, activities, and badges.", to: "/zolo-rewards", icon: Award },
+                { title: "Sustainability", desc: "Materials, recycling, impact, and future goals.", to: "/zolo-rewards", icon: Recycle },
               ].map((item) => (
                 <Link
                   key={item.title}

@@ -15,7 +15,7 @@ import { cn } from "@/utils/cn";
 //
 // Every number on this page — credits per unit, the quantity limits, how many
 // credits make a coupon and what that coupon is worth — is read from the API
-// (the admin's active Recycling Rules + Eco Reward Settings). Nothing is
+// (the admin's active Recycling Rules + Zolo Rewards Settings). Nothing is
 // promised in code, because the admin can change any of it.
 
 const STEPS = [

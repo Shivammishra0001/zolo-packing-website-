@@ -30,6 +30,7 @@ export const NOTIFICATION_EVENTS = [
   { key: "SHIPMENT_IN_TRANSIT", label: "Shipment in transit", mandatory: true },
   { key: "ORDER_DELIVERED", label: "Order delivered", mandatory: true },
   { key: "REFUND_UPDATE", label: "Refund / payment update", mandatory: true },
+  { key: "STARTUP_HAND_UPDATE", label: "Zolo Marketplace application", mandatory: true },
   { key: "PROMOTION", label: "Offers & news (marketing)", mandatory: false },
 ];
 
