@@ -53,7 +53,7 @@
   --color-accent-400: #22d3ee;
   --color-accent-500: #06b6d4;
 
-  /* ---- Zolo design system (extracted from the Zolo Rewards reference) ----
+  /* ---- Zolo design system (extracted from the Eco Rewards reference) ----
      green  = brand / eco / success / selected state
      primary (orange) = conversion CTA only (Get Quote, Buy Now, Add to Cart)
      navy   = footer + high-contrast bands
@@ -75,32 +75,17 @@
   --color-navy-900: #0f172a;
   --color-navy-950: #020817;
 
-  /* ---- Zolo Packaging storefront palette (homepage / header / footer) ----
-     One source for the commercial storefront chrome. Orange is an ACCENT:
-     active nav, icons, highlights. White text sits only on orange-dark
-     (#c44f00 → 4.7:1 on white); bright orange (#ff7900) never carries
-     small text on white (2.6:1). Green is reserved for sustainability. */
-  --color-zolo-orange: #ff7900;
-  --color-zolo-orange-dark: #c44f00;
-  --color-zolo-orange-darker: #a34200;
-  --color-zolo-soft: #fff3e8;
-  --color-zolo-navy: #18232d;
-  --color-zolo-footer: #15222d;
-  --color-zolo-bg: #fafafa;
+  /* Tokens used only by the admin-managed banner slot (components/banners)
+     and its admin preview. The storefront chrome does not use them. */
   --color-zolo-surface: #f4f4f5;
-  --color-zolo-ink: #18181b;
-  --color-zolo-ink-2: #52525b;
-  --color-zolo-muted: #71717a;
   --color-zolo-border: #e4e4e7;
-  --color-zolo-ring: #ead9c8; /* warm hairline around round category tiles */
-  --color-zolo-green: #3d7045;
 
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 10px;
   --shadow-card: 0 6px 18px rgba(15, 23, 42, 0.05);
   --shadow-card-hover: 0 14px 30px rgba(15, 23, 42, 0.09);
-  --shadow-cta: 0 2px 6px rgba(196, 79, 0, 0.18);
+  --shadow-cta: 0 6px 16px rgba(249, 115, 22, 0.28);
 }
 
 /* ---------------------------------------------------------------------------
@@ -123,15 +108,15 @@
                  2 columns on a phone become 6–8 on a 2560px display without
                  per-page breakpoint lists. */
 :root {
-  /* ONE storefront container: 1440px, 16px gutters on phones → 32px on desktop.
+  /* ONE storefront container: 1320px, 16px gutters on phones → 32px on desktop.
      Header, hero, grids, product detail, cart, quotes and footer all align on it. */
-  --shell-max: 1440px;
+  --shell-max: 1320px;
   --shell-pad: clamp(1rem, 2.5vw, 2rem);
   --card-min: 138px;   /* phones: 2 columns at 320px */
   --tile-min: 118px;
 }
 @media (min-width: 640px)  { :root { --card-min: 200px; --tile-min: 150px; } }
-/* 280px at desktop ⇒ 4 columns in the 1440px shell, 3 beside a filter sidebar. */
+/* 280px at desktop ⇒ 4 columns in the 1320px shell, 3 beside a filter sidebar. */
 @media (min-width: 1024px) { :root { --card-min: 280px; --tile-min: 170px; } }
 
 @utility shell {
@@ -218,8 +203,7 @@
   @media (pointer: fine) { height: 2.375rem; }
 }
 @utility btn-lg { height: 3rem; padding-inline: 1.5rem; font-size: 1rem; }
-/* White text on orange-dark: 4.7:1 (the old primary-500 fill was 2.8:1 and failed WCAG AA). */
-@utility btn-primary { background: var(--color-zolo-orange-dark); color: #fff; box-shadow: var(--shadow-cta); &:hover { background: var(--color-zolo-orange-darker); } }
+@utility btn-primary { background: var(--color-primary-500); color: #fff; box-shadow: var(--shadow-cta); &:hover { background: var(--color-primary-600); } }
 @utility btn-secondary { background: #fff; color: var(--color-green-600); border: 1.5px solid var(--color-green-500); &:hover { background: var(--color-green-100); } }
 @utility btn-green { background: var(--color-green-500); color: #fff; box-shadow: 0 6px 16px rgba(21, 128, 61, 0.24); &:hover { background: var(--color-green-600); } }
 @utility btn-navy { background: var(--color-navy-900); color: #fff; &:hover { background: #1e293b; } }

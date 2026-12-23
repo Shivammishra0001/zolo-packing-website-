@@ -34,6 +34,7 @@ const CONTENT_TYPES: { value: CampaignContentType; label: string; hint: string }
 
 const PLACEMENTS: { value: CampaignPlacement; hint: string }[] = [
   { value: "announcement_bar", hint: "Thin bar at the very top of every storefront page (text only)." },
+  { value: "homepage_hero", hint: "Full-width banner directly under the homepage hero." },
   { value: "homepage_promo_card", hint: "Card in the homepage promotions row (up to 3 show)." },
   { value: "homepage_popup", hint: "Popup on the homepage — configure its behaviour below." },
   { value: "product_listing", hint: "Strip above the product grid." },
@@ -73,9 +74,7 @@ const fromCampaign = (c: AdminCampaign, asCopy: boolean): FormState => ({
   title: c.title ?? "", subtitle: c.subtitle ?? "", description: c.description ?? "", quote: c.quote ?? "", quoteAuthor: c.quoteAuthor ?? "",
   imageUrl: c.imageUrl, mobileImageUrl: c.mobileImageUrl, imageAlt: c.imageAlt ?? "", badgeText: c.badgeText ?? "",
   buttonText: c.buttonText ?? "", ctaType: c.ctaType, ctaProductId: c.ctaProductId, ctaCategoryId: c.ctaCategoryId, ctaUrl: c.ctaUrl ?? "",
-  // Homepage hero slides moved to Website → Banners (existing ones were copied
-  // there as drafts), so that placement is no longer offered or re-saved here.
-  placements: c.placements.filter((p) => p !== "homepage_hero"), startAt: toStoreInput(c.startAt), endAt: toStoreInput(c.endAt),
+  placements: c.placements, startAt: toStoreInput(c.startAt), endAt: toStoreInput(c.endAt),
   // A duplicate always starts as a draft so it cannot go live by accident.
   publish: asCopy ? "draft" : c.isDraft ? "draft" : c.isActive ? "active" : "paused",
   priority: String(c.priority),
@@ -350,7 +349,7 @@ export function CampaignFormDrawer({
             {link && f.ctaType !== "external" && <p className="text-xs erp-text-muted">Links to <span className="font-mono erp-text">{link}</span></p>}
           </Section>
 
-          <Section title="Placement" hint="A campaign can appear in several places. Homepage hero slides and site banners are managed in Website → Banners.">
+          <Section title="Placement" hint="A campaign can appear in several places.">
             <div className="grid gap-2 sm:grid-cols-2">
               {PLACEMENTS.map((p) => {
                 const on = f.placements.includes(p.value);

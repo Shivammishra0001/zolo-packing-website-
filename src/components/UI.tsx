@@ -22,7 +22,6 @@ export function SectionHeader({
   subtitle,
   align = "left",
   action,
-  size = "default",
   className = "",
 }: {
   eyebrow?: string;
@@ -31,11 +30,8 @@ export function SectionHeader({
   align?: "center" | "left";
   /** Optional right-aligned action (e.g. "View all →") on desktop. */
   action?: ReactNode;
-  /** "compact" = the storefront homepage scale (22–26px heading, 14–15px lead). */
-  size?: "default" | "compact";
   className?: string;
 }) {
-  const compact = size === "compact";
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -46,8 +42,8 @@ export function SectionHeader({
     >
       <div className={cx("max-w-2xl", align === "center" && "mx-auto")}>
         {eyebrow && <p className="eyebrow mb-2">{eyebrow}</p>}
-        <h2 className={compact ? "font-display text-[22px] font-bold leading-tight tracking-[-0.01em] text-zolo-ink sm:text-2xl lg:text-[26px]" : "h2 text-dark-900"}>{title}</h2>
-        {subtitle && <p className={compact ? "mt-1 text-sm leading-relaxed text-zolo-ink-2 sm:text-[15px]" : "lead mt-2"}>{subtitle}</p>}
+        <h2 className="h2 text-dark-900">{title}</h2>
+        {subtitle && <p className="lead mt-2">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </motion.div>

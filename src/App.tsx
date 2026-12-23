@@ -8,11 +8,14 @@ import {
   User,
   Menu,
   X,
+  Globe2,
   Truck,
+  Send,
   MessageCircle,
   Mail,
   Phone,
   Quote,
+  Leaf,
   ShoppingCart,
   Store,
   ChevronDown,
@@ -21,10 +24,6 @@ import type { Product } from "./data/products";
 import logoImg from "../images/logo.jpg";
 import { ToastProvider } from "./components/ui/Toast";
 import AdSens from "./pages/AdSens";
-import Marketplace from "./pages/Marketplace";
-import MarketplaceApply from "./pages/MarketplaceApply";
-import MarketplaceBusiness from "./pages/MarketplaceBusiness";
-import MarketplacePartner from "./pages/MarketplacePartner";
 import { AuthProvider, useAuthSession } from "./components/auth/AuthContext";
 import * as authService from "./lib/auth/service";
 import { homeRouteForRole, type UserRole } from "./lib/auth/types";
@@ -83,29 +82,31 @@ export const useAuth = () => useContext(AuthCtx);
 // ---------- Top Bar ----------
 function TopBar() {
   return (
-    <div className="bg-zolo-navy text-xs text-white">
-      <div className="shell flex min-h-9 items-center justify-between gap-4">
+    <div className="bg-navy-950 text-xs text-white">
+      <div className="shell flex min-h-11 sm:min-h-8 flex-wrap py-0 sm:py-1.5 items-center justify-center gap-x-4 gap-y-1 sm:flex-nowrap sm:justify-between">
         {/* Announcement bar: the live "Announcement Bar" campaign (Admin →
             Marketing → Campaigns). With no live campaign the standing shipping
-            note shows instead (threshold = FREE_SHIP_THRESHOLD_MINOR in
-            server/src/lib/commerce.mjs) — hidden on small phones. */}
-        <div className="min-w-0 flex-1">
+            note shows instead — hidden on small phones so the links never clip. */}
+        <div className="min-w-0 max-w-full sm:flex-1">
           <AnnouncementCampaign
             fallback={
-              <span className="hidden items-center gap-1.5 truncate sm:flex">
-                <Truck className="h-3.5 w-3.5 shrink-0 text-zolo-orange" aria-hidden /> Free shipping on orders of ₹1,000 or more
+              <span className="hidden sm:flex items-center gap-1.5 truncate">
+                <Truck className="h-3.5 w-3.5 shrink-0 text-primary-400" /> Free shipping on orders over ₹10000
               </span>
             }
           />
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-          <a href="tel:+919582712626" className="flex min-h-9 items-center gap-1.5 px-1.5 hover:text-zolo-orange">
-            <Phone className="h-3.5 w-3.5" aria-hidden /> <span>+91 95827 12626</span>
-          </a>
-          <span className="hidden text-white/30 sm:inline" aria-hidden>|</span>
-          <Link to="/order-tracking" className="flex min-h-9 items-center gap-1.5 px-1.5 hover:text-zolo-orange">
-            <Truck className="h-3.5 w-3.5 sm:hidden" aria-hidden /> Track Order
-          </Link>
+        {/* -my-1.5 py-3 gives each control a 44px touch height without making
+            the bar itself taller: the hit area overflows the row, the layout
+            does not. Text stays 12px. */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-4">
+          <Link to="/order-tracking" className="flex min-h-11 items-center px-2 sm:min-h-0 hover:text-primary-400 transition-colors">Track Order</Link>
+          <span className="hidden md:inline text-dark-600">|</span>
+          <Link to="/rfq" className="hidden md:flex min-h-11 items-center px-2 sm:min-h-0 hover:text-primary-400 transition-colors">Get Quote</Link>
+          <span className="hidden md:inline text-dark-600">|</span>
+          <button type="button" aria-label="Language: English" className="flex min-h-11 items-center gap-1 px-2 sm:min-h-0 hover:text-primary-400 transition-colors">
+            <Globe2 className="h-3.5 w-3.5" aria-hidden /> EN
+          </button>
         </div>
       </div>
     </div>
@@ -113,19 +114,6 @@ function TopBar() {
 }
 
 // ---------- Navbar ----------
-/** Main navigation. "About Us" has no page of its own yet, so it opens
-    Contact and is never marked active (Contact owns that state). */
-const NAV_LINKS: { to: string; label: string; end?: boolean; /** false = plain link, never marked current */ activeMatch?: boolean }[] = [
-  { to: "/", label: "Home", end: true },
-  { to: "/products", label: "Products" },
-  { to: "/rfq", label: "Custom Packaging" },
-  { to: "/adsens", label: "Services" },
-  { to: "/zolo-rewards", label: "Zolo Rewards" },
-  { to: "/marketplace", label: "Marketplace" },
-  { to: "/contact", label: "About Us", activeMatch: false },
-  { to: "/contact", label: "Contact" },
-];
-
 function Navbar() {
   const { items } = useWishlist();
   const { auth } = useAuth();
@@ -134,6 +122,7 @@ function Navbar() {
   const cartLines = useServerCart();
   const cartCount = cartLines.reduce((n, l) => n + (l.quantity ?? 0), 0);
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const [searchVal, setSearchVal] = useState("");
   const [showMobileSearch, setShowMobileSearch] = useState(false);
   const [sellerMenu, setSellerMenu] = useState(false);
@@ -141,6 +130,12 @@ function Navbar() {
   const [searchParams] = useSearchParams();
   const searchParam = searchParams.get("search") || "";
   const { pathname } = useLocation();
+
+  useEffect(() => {
+    const h = () => setScrolled(window.scrollY > 8);
+    window.addEventListener("scroll", h);
+    return () => window.removeEventListener("scroll", h);
+  }, []);
 
   useEffect(() => { setSearchVal(searchParam); }, [searchParam]);
   // Route change closes the drawer; lock page scroll while it is open.
@@ -158,50 +153,91 @@ function Navbar() {
     else nav("/products");
   };
 
-  // 44px targets on touch screens (WCAG 2.5.8 / Apple HIG), 40px from `sm`.
-  const iconBtn = "relative flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-md text-zolo-ink-2 transition-colors hover:bg-zolo-surface hover:text-zolo-ink";
-  const badge = "absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-zolo-orange-dark px-1 text-[10px] font-bold tabular-nums text-white";
-  const searchField = (
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zolo-muted" aria-hidden />
-      <input type="search" value={searchVal} onChange={(e) => setSearchVal(e.target.value)} placeholder="Search boxes, bags, labels, tape…" aria-label="Search products" className="h-10 w-full rounded-md border border-zolo-border bg-zolo-bg pl-9 pr-3 text-sm text-zolo-ink placeholder:text-zolo-muted focus:border-zolo-orange-dark focus:bg-white focus:outline-none focus:ring-2 focus:ring-zolo-orange/25" />
-    </div>
-  );
+  const links = [
+    { to: "/products", label: "Products" },
+    { to: "/categories", label: "Categories" },
+    { to: "/eco-rewards", label: "Eco Rewards" },
+    { to: "/adsens", label: "AdSens" },
+    { to: "/contact", label: "Contact" },
+  ];
+
+  // 44x44 on touch screens is the minimum reliable tap target (WCAG 2.2 AA
+  // 2.5.8 / Apple HIG); these were 40x40, so the menu, search and cart icons
+  // were all slightly too small to hit confidently. Kept at 40 from `sm` up,
+  // where a mouse makes the extra padding unnecessary.
+  const iconBtn = "relative flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-lg text-dark-600 transition-colors hover:bg-dark-50 hover:text-dark-900";
+  const badge = "absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary-500 px-1 text-[10px] font-bold tabular-nums text-white";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zolo-border bg-white">
-      <div className="shell flex h-16 items-center gap-3 lg:gap-6">
+    <header className={`sticky top-0 z-40 border-b border-dark-200 bg-white/95 backdrop-blur-md transition-shadow ${scrolled ? "shadow-[0_4px_16px_rgba(15,23,42,0.06)]" : ""}`}>
+      <div className="shell flex h-16 items-center gap-3 lg:h-[68px]">
         {showMobileSearch ? (
-          <form onSubmit={handleSearchSubmit} role="search" className="flex flex-1 items-center gap-2">
-            <div className="flex-1">{searchField}</div>
+          <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-400" aria-hidden />
+              <input type="search" value={searchVal} onChange={(e) => setSearchVal(e.target.value)} placeholder="Search packaging products…" autoFocus aria-label="Search products" className="input h-10 min-h-0 pl-9" />
+            </div>
             <button type="button" onClick={() => { setShowMobileSearch(false); setSearchVal(""); }} aria-label="Close search" className={iconBtn}><X className="h-5 w-5" /></button>
           </form>
         ) : (
           <>
             <Link to="/" className="flex min-h-11 shrink-0 items-center gap-2 sm:min-h-0" aria-label="Zolo Packing home">
-              <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-md bg-white sm:h-10 sm:w-10">
-                <img src={logoImg} alt="" width={40} height={40} className="h-full w-full object-cover" />
+              <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-white sm:h-10 sm:w-10">
+                <img src={logoImg} alt="" className="h-full w-full object-cover" />
               </span>
               <span className="leading-none">
-                <span className="block font-display text-base font-extrabold tracking-tight text-zolo-ink sm:text-lg">Zolo<span className="text-zolo-orange-dark"> Packing</span></span>
-                <span className="mt-0.5 hidden text-[9px] font-semibold uppercase tracking-[0.18em] text-zolo-muted sm:block">Premium Packaging</span>
+                <span className="block font-display text-base font-extrabold tracking-tight text-dark-900 sm:text-lg">Zolo<span className="text-primary-500"> Packing</span></span>
+                <span className="mt-0.5 hidden text-[9px] font-semibold uppercase tracking-[0.18em] text-dark-500 sm:block">Premium Packaging</span>
               </span>
             </Link>
 
-            <form onSubmit={handleSearchSubmit} role="search" className="hidden max-w-2xl flex-1 md:block">{searchField}</form>
+            <nav className="ml-4 hidden items-center gap-0.5 lg:flex" aria-label="Main">
+              {links.map((l) => (
+                <NavLink key={l.to} to={l.to} className={({ isActive }) => `rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${isActive ? "bg-green-100 text-green-700" : "text-dark-600 hover:bg-dark-50 hover:text-dark-900"}`}>
+                  {l.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            {/* Search sits in the header as an integrated field, not a stray input. */}
+            <form onSubmit={handleSearchSubmit} role="search" className="mx-auto hidden w-full max-w-md flex-1 md:block xl:max-w-lg">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-400" aria-hidden />
+                <input type="search" value={searchVal} onChange={(e) => setSearchVal(e.target.value)} placeholder="Search boxes, bags, tape…" aria-label="Search products" className="input h-10 min-h-0 border-dark-200 bg-dark-50 pl-9 text-sm focus:bg-white" />
+              </div>
+            </form>
 
             <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
-              <Link to="/rfq" className="btn btn-primary btn-sm hidden rounded-md lg:inline-flex"><Quote className="h-4 w-4" aria-hidden /> Bulk / Custom Quote</Link>
+              {/* Seller entry — login or register as a supplier */}
+              <div className="relative hidden lg:block">
+                <button onClick={() => setSellerMenu((v) => !v)} onBlur={() => setTimeout(() => setSellerMenu(false), 150)} aria-haspopup="true" aria-expanded={sellerMenu} className="btn btn-ghost btn-sm text-dark-700">
+                  <Store className="h-4 w-4" aria-hidden /> Sell on Zolo <ChevronDown className={`h-3.5 w-3.5 transition-transform ${sellerMenu ? "rotate-180" : ""}`} aria-hidden />
+                </button>
+                <AnimatePresence>
+                  {sellerMenu && (
+                    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className="card absolute right-0 z-50 mt-2 w-60 p-1.5 shadow-card-hover">
+                      <Link to="/seller/login" onMouseDown={(e) => e.preventDefault()} onClick={() => setSellerMenu(false)} className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-green-50">
+                        <User className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden />
+                        <span><span className="block text-sm font-bold text-dark-900">Seller Login</span><span className="block text-xs text-dark-500">Access your supplier dashboard</span></span>
+                      </Link>
+                      <Link to="/seller/login?tab=register" onMouseDown={(e) => e.preventDefault()} onClick={() => setSellerMenu(false)} className="flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-green-50">
+                        <Store className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden />
+                        <span><span className="block text-sm font-bold text-dark-900">Become a Supplier</span><span className="block text-xs text-dark-500">Register your business to sell</span></span>
+                      </Link>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+              <Link to="/rfq" className="btn btn-primary btn-sm hidden lg:inline-flex"><Quote className="h-4 w-4" aria-hidden /> Get Quote</Link>
               <button onClick={() => setShowMobileSearch(true)} aria-label="Search" className={`${iconBtn} md:hidden`}><Search className="h-5 w-5" /></button>
-              <Link to="/account/dashboard" aria-label={auth.loggedIn ? "My account" : "Sign in or register"} className={`${iconBtn} hidden sm:flex lg:w-auto lg:gap-2 lg:px-2`}>
+              <Link to="/account/dashboard" aria-label={auth.loggedIn ? "My account" : "Sign in"} className={`${iconBtn} hidden sm:flex`}>
                 {auth.loggedIn ? (
                   auth.user?.avatarUrl
-                    ? <img src={auth.user.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover" />
-                    : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-zolo-navy text-xs font-bold text-white">{auth.user?.avatar}</span>
+                    ? <img src={auth.user.avatarUrl} alt="" className="h-7 w-7 rounded-full object-cover ring-2 ring-green-100" />
+                    : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-green-500 text-xs font-bold text-white">{auth.user?.avatar}</span>
                 ) : <User className="h-5 w-5" />}
-                <span className="hidden text-sm font-semibold text-zolo-ink lg:inline">{auth.loggedIn ? "Account" : "Sign in"}</span>
               </Link>
-              <Link to="/account/dashboard" aria-label={items.length > 0 ? `Wishlist, ${items.length} item${items.length === 1 ? "" : "s"}` : "Wishlist"} className={`${iconBtn} hidden sm:flex`}>
+              <Link to="/account/dashboard" aria-label="Wishlist" className={`${iconBtn} hidden sm:flex`}>
                 <Heart className="h-5 w-5" />
                 {items.length > 0 && <span className={badge}>{items.length}</span>}
               </Link>
@@ -217,95 +253,52 @@ function Navbar() {
         )}
       </div>
 
-      {/* Row 2 (1024px+): the eight main links, active page underlined in
-          orange, and the supplier menu on the right. */}
-      <div className="hidden border-t border-zolo-border lg:block">
-        <div className="shell flex h-11 items-center justify-between gap-4">
-          <nav className="flex items-center" aria-label="Main">
-            {NAV_LINKS.map((l) => l.activeMatch === false ? (
-              <Link key={l.label} to={l.to} className="relative flex h-11 items-center whitespace-nowrap px-3 text-sm font-semibold text-zolo-ink-2 transition-colors hover:text-zolo-ink">{l.label}</Link>
-            ) : (
-              <NavLink
-                key={l.label}
-                to={l.to}
-                end={l.end}
-                className={({ isActive }) => `relative flex h-11 items-center whitespace-nowrap px-3 text-sm font-semibold transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full ${isActive ? "text-zolo-ink after:bg-zolo-orange" : "text-zolo-ink-2 after:bg-transparent hover:text-zolo-ink"}`}
-              >
-                {l.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="relative">
-            <button onClick={() => setSellerMenu((v) => !v)} onBlur={() => setTimeout(() => setSellerMenu(false), 150)} aria-haspopup="true" aria-expanded={sellerMenu} className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-zolo-ink-2 hover:bg-zolo-surface hover:text-zolo-ink">
-              <Store className="h-4 w-4" aria-hidden /> Sell on Zolo <ChevronDown className={`h-3.5 w-3.5 transition-transform ${sellerMenu ? "rotate-180" : ""}`} aria-hidden />
-            </button>
-            {sellerMenu && (
-              <div className="absolute right-0 z-50 mt-1 w-60 rounded-lg border border-zolo-border bg-white p-1.5 shadow-lg">
-                <Link to="/seller/login" onMouseDown={(e) => e.preventDefault()} onClick={() => setSellerMenu(false)} className="flex items-start gap-3 rounded-md px-3 py-2.5 hover:bg-zolo-soft">
-                  <User className="mt-0.5 h-4 w-4 shrink-0 text-zolo-orange-dark" aria-hidden />
-                  <span><span className="block text-sm font-bold text-zolo-ink">Seller Login</span><span className="block text-xs text-zolo-ink-2">Access your supplier dashboard</span></span>
-                </Link>
-                <Link to="/seller/login?tab=register" onMouseDown={(e) => e.preventDefault()} onClick={() => setSellerMenu(false)} className="flex items-start gap-3 rounded-md px-3 py-2.5 hover:bg-zolo-soft">
-                  <Store className="mt-0.5 h-4 w-4 shrink-0 text-zolo-orange-dark" aria-hidden />
-                  <span><span className="block text-sm font-bold text-zolo-ink">Become a Supplier</span><span className="block text-xs text-zolo-ink-2">Register your business to sell</span></span>
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile navigation drawer. PORTALLED TO document.body ON PURPOSE: the
-          sticky <header> would otherwise become the containing block for the
-          fixed panel and it would open only as tall as the header. */}
+      {/* Mobile navigation: a real slide-in drawer (menu, search, links, CTAs, account).
+          PORTALLED TO document.body ON PURPOSE. The <header> above is
+          position:sticky, and a sticky ancestor becomes the containing block for
+          position:fixed descendants — so rendering the drawer inside it made
+          `inset-y-0` resolve against the 65px header instead of the viewport,
+          and the panel opened 64px tall (a thin strip over the page) rather
+          than full height. */}
       {createPortal(
       <AnimatePresence>
         {open && (
           <>
-            <motion.button type="button" aria-label="Close menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-zolo-navy/50 lg:hidden" />
+            <motion.button type="button" aria-label="Close menu" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-navy-950/50 lg:hidden" />
             <motion.aside
               role="dialog" aria-modal="true" aria-label="Menu"
               initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "tween", duration: 0.22, ease: "easeOut" }}
               className="fixed inset-y-0 right-0 z-50 flex w-[86vw] max-w-sm flex-col bg-white shadow-2xl lg:hidden"
             >
-              <div className="flex h-16 items-center justify-between border-b border-zolo-border px-4">
-                <span className="font-display text-base font-extrabold text-zolo-ink">Zolo<span className="text-zolo-orange-dark"> Packing</span></span>
+              <div className="flex h-16 items-center justify-between border-b border-dark-200 px-4">
+                <span className="font-display text-base font-extrabold text-dark-900">Zolo<span className="text-primary-500"> Packing</span></span>
                 <button onClick={() => setOpen(false)} aria-label="Close menu" className={iconBtn}><X className="h-5 w-5" /></button>
               </div>
               <div className="flex-1 overflow-y-auto px-4 py-4">
-                <form onSubmit={handleSearchSubmit} role="search">{searchField}</form>
+                <form onSubmit={handleSearchSubmit} role="search" className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-400" aria-hidden />
+                  <input type="search" value={searchVal} onChange={(e) => setSearchVal(e.target.value)} placeholder="Search products…" aria-label="Search products" className="input pl-9" />
+                </form>
                 <nav className="mt-4 space-y-0.5" aria-label="Mobile">
-                  {NAV_LINKS.map((l) => l.activeMatch === false ? (
-                    <Link key={l.label} to={l.to} onClick={() => setOpen(false)} className="block rounded-md border-l-[3px] border-transparent px-3 py-2.5 text-[15px] font-semibold text-zolo-ink-2 hover:bg-zolo-surface">{l.label}</Link>
-                  ) : (
-                    <NavLink
-                      key={l.label}
-                      to={l.to}
-                      end={l.end}
-                      onClick={() => setOpen(false)}
-                      className={({ isActive }) => `block rounded-md border-l-[3px] px-3 py-2.5 text-[15px] font-semibold ${isActive ? "border-zolo-orange bg-zolo-soft text-zolo-ink" : "border-transparent text-zolo-ink-2 hover:bg-zolo-surface"}`}
-                    >
+                  {[{ to: "/", label: "Home" }, ...links].map((l) => (
+                    <NavLink key={l.to} to={l.to} end={l.to === "/"} onClick={() => setOpen(false)} className={({ isActive }) => `block rounded-lg px-3 py-2.5 text-[15px] font-semibold ${isActive ? "bg-green-100 text-green-700" : "text-dark-700 hover:bg-dark-50"}`}>
                       {l.label}
                     </NavLink>
                   ))}
                 </nav>
                 <div className="mt-4 grid grid-cols-2 gap-2">
-                  <Link to="/rfq" onClick={() => setOpen(false)} className="btn btn-primary rounded-md"><Quote className="h-4 w-4" aria-hidden /> Get Quote</Link>
-                  <Link to="/cart" onClick={() => setOpen(false)} className="btn btn-outline rounded-md"><ShoppingCart className="h-4 w-4" aria-hidden /> Cart{cartCount > 0 ? ` (${cartCount})` : ""}</Link>
+                  <Link to="/rfq" onClick={() => setOpen(false)} className="btn btn-primary"><Quote className="h-4 w-4" aria-hidden /> Get Quote</Link>
+                  <Link to="/cart" onClick={() => setOpen(false)} className="btn btn-outline"><ShoppingCart className="h-4 w-4" aria-hidden /> Cart{cartCount > 0 ? ` (${cartCount})` : ""}</Link>
                 </div>
-                <div className="mt-5 border-t border-zolo-border pt-4">
-                  <div className="mb-1 text-xs font-bold uppercase tracking-[0.14em] text-zolo-muted">Account</div>
-                  <Link to="/account/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold text-zolo-ink hover:bg-zolo-surface"><User className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> {auth.loggedIn ? "My account" : "Sign in / Register"}</Link>
-                  <Link to="/account/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold text-zolo-ink hover:bg-zolo-surface"><Heart className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> Wishlist{items.length > 0 ? ` (${items.length})` : ""}</Link>
-                  <Link to="/order-tracking" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold text-zolo-ink hover:bg-zolo-surface"><Truck className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> Track order</Link>
+                <div className="mt-5 border-t border-dark-200 pt-4">
+                  <div className="eyebrow mb-1 text-dark-400">Account</div>
+                  <Link to="/account/dashboard" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-dark-700 hover:bg-dark-50"><User className="h-4 w-4 text-green-600" aria-hidden /> {auth.loggedIn ? "My account" : "Sign in / Register"}</Link>
+                  <Link to="/account/orders" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-dark-700 hover:bg-dark-50"><Truck className="h-4 w-4 text-green-600" aria-hidden /> Track order</Link>
                 </div>
-                <div className="mt-3 border-t border-zolo-border pt-4">
-                  <div className="mb-1 text-xs font-bold uppercase tracking-[0.14em] text-zolo-muted">For suppliers</div>
-                  <Link to="/seller/login" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold text-zolo-ink hover:bg-zolo-surface"><User className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> Seller Login</Link>
-                  <Link to="/seller/login?tab=register" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold text-zolo-ink hover:bg-zolo-surface"><Store className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> Become a Supplier</Link>
-                </div>
-                <div className="mt-3 border-t border-zolo-border pt-4 text-sm">
-                  <a href="tel:+919582712626" className="flex items-center gap-2 rounded-md px-3 py-2.5 font-semibold text-zolo-ink hover:bg-zolo-surface"><Phone className="h-4 w-4 text-zolo-orange-dark" aria-hidden /> +91 95827 12626</a>
+                <div className="mt-3 border-t border-dark-200 pt-4">
+                  <div className="eyebrow mb-1 text-dark-400">For suppliers</div>
+                  <Link to="/seller/login" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-dark-700 hover:bg-dark-50"><User className="h-4 w-4 text-green-600" aria-hidden /> Seller Login</Link>
+                  <Link to="/seller/login?tab=register" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-dark-700 hover:bg-dark-50"><Store className="h-4 w-4 text-green-600" aria-hidden /> Become a Supplier</Link>
                 </div>
               </div>
             </motion.aside>
@@ -319,66 +312,69 @@ function Navbar() {
 }
 
 // ---------- Footer ----------
-/** Only real destinations. There are no privacy/terms pages or social
-    profiles yet, so none are linked — add them here when they exist. */
-const FOOTER_COLUMNS = [
-  { title: "Shop", items: [
-    { label: "All Products", to: "/products" },
-    { label: "Categories", to: "/categories" },
-    { label: "New Arrivals", to: "/products?sort=latest" },
-    { label: "Eco Products", to: "/products?search=eco" },
-    { label: "Custom Packaging", to: "/rfq" },
-  ] },
-  { title: "Services", items: [
-    { label: "Branding", to: "/adsens#services" },
-    { label: "Packaging", to: "/products" },
-    { label: "Promotion", to: "/adsens" },
-    { label: "Export guidance", to: "/marketplace/apply?journey=BUSINESS&support=export" },
-  ] },
-  { title: "Company", items: [
-    { label: "About Us", to: "/contact" },
-    { label: "Zolo Rewards", to: "/zolo-rewards" },
-    { label: "Marketplace", to: "/marketplace" },
-    { label: "Sell on Zolo", to: "/seller/login?tab=register" },
-  ] },
-  { title: "Help & Support", items: [
-    { label: "Contact us", to: "/contact" },
-    { label: "Track order", to: "/order-tracking" },
-    { label: "Request a quote", to: "/rfq" },
-    { label: "My account", to: "/account/dashboard" },
-  ] },
-];
-
 function Footer() {
-  const whatsapp = `https://wa.me/${WHATSAPP_NUMBER}`;
+  const cols = [
+    { title: "Products", items: [
+      { label: "All Products", to: "/products" }, { label: "Categories", to: "/categories" }, { label: "New Arrivals", to: "/products?sort=new" }, { label: "Custom Printing", to: "/contact" }, { label: "Eco Products", to: "/products?search=eco" },
+    ] },
+    { title: "Support", items: [
+      { label: "Contact us", to: "/contact" }, { label: "Track order", to: "/order-tracking" }, { label: "Request Quote", to: "/rfq" }, { label: "Shipping & Returns", to: "/contact" }, { label: "Eco Rewards", to: "/eco-rewards" },
+    ] },
+    { title: "Company", items: [
+      { label: "About Us", to: "/contact" }, { label: "Sustainability", to: "/sustainability" }, { label: "Recycling Program", to: "/sustainability#recycling" }, { label: "Sell on Zolo", to: "/seller/login?tab=register" }, { label: "Careers", to: "/contact" },
+    ] },
+  ];
+
   return (
-    <footer className="bg-zolo-footer text-white">
-      <div className="shell py-10">
-        <div className="grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-4 lg:grid-cols-[1.5fr_repeat(4,1fr)]">
-          <div className="col-span-2 md:col-span-4 lg:col-span-1">
-            <div className="mb-3 flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-md bg-white"><img src={logoImg} alt="" width={36} height={36} className="h-full w-full object-cover" loading="lazy" /></span>
-              <span className="font-display text-lg font-extrabold">Zolo<span className="text-zolo-orange"> Packing</span></span>
-            </div>
-            <p className="max-w-xs text-sm leading-relaxed text-white/70">Packaging, branding and promotion for businesses of every size — boxes, bags, labels, tapes and sustainable options.</p>
-            <ul className="mt-4 space-y-1 text-sm">
-              <li><a href="tel:+919582712626" className="inline-flex min-h-9 items-center gap-2 text-white/85 hover:text-white"><Phone className="h-4 w-4 text-zolo-orange" aria-hidden /> +91 95827 12626</a></li>
-              <li><a href="mailto:contact@zolopacking.com" className="inline-flex min-h-9 items-center gap-2 text-white/85 hover:text-white"><Mail className="h-4 w-4 text-zolo-orange" aria-hidden /> contact@zolopacking.com</a></li>
-              <li><a href={whatsapp} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-2 text-white/85 hover:text-white"><MessageCircle className="h-4 w-4 text-zolo-orange" aria-hidden /> WhatsApp us</a></li>
-            </ul>
+    <footer className="bg-navy-950 text-white">
+      {/* Compact contact + CTA strip */}
+      <div className="border-b border-white/10">
+        <div className="shell flex flex-col gap-4 py-5 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <a href="tel:+919582712626" className="flex min-h-11 items-center gap-3">
+              <Phone className="h-5 w-5 text-primary-400" aria-hidden />
+              <span><span className="block text-[11px] uppercase tracking-wider text-dark-400">Call us</span><span className="block text-sm font-bold">+91 9582712626</span></span>
+            </a>
+            <a href="mailto:contact@zolopacking.com" className="flex min-h-11 items-center gap-3">
+              <Mail className="h-5 w-5 text-primary-400" aria-hidden />
+              <span><span className="block text-[11px] uppercase tracking-wider text-dark-400">Email</span><span className="block text-sm font-bold">contact@zolopacking.com</span></span>
+            </a>
           </div>
-          {FOOTER_COLUMNS.map((c) => (
-            <nav key={c.title} aria-label={c.title}>
-              <h2 className="mb-3 text-sm font-bold text-white">{c.title}</h2>
-              <ul className="space-y-1 text-sm">
-                {c.items.map((it) => <li key={it.label}><Link to={it.to} className="inline-flex min-h-8 items-center text-white/70 transition-colors hover:text-white">{it.label}</Link></li>)}
+          <div className="flex flex-wrap gap-2">
+            <Link to="/rfq" className="btn btn-primary sm:btn-sm"><Quote className="h-4 w-4" aria-hidden /> Request Free Quote</Link>
+            <Link to="/eco-rewards" className="btn btn-sm border border-white/15 bg-white/10 text-white hover:bg-white/15"><Leaf className="h-4 w-4" aria-hidden /> Eco Rewards</Link>
+          </div>
+        </div>
+      </div>
+
+      <div className="shell py-10">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div>
+            <div className="mb-3 flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg bg-white"><img src={logoImg} alt="" className="h-full w-full object-cover" /></span>
+              <span className="font-display text-lg font-extrabold">Zolo<span className="text-primary-400"> Packing</span></span>
+            </div>
+            <p className="max-w-xs text-sm leading-relaxed text-dark-400">India's leading packaging manufacturer. Premium custom boxes, bags, pouches and sustainable packaging for brands of every size.</p>
+            <div className="mt-4 flex gap-2">
+              {[Send, MessageCircle, Mail, Phone].map((Icon, i) => (
+                <a key={i} href="#" aria-label="Social link" className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 transition-colors hover:border-green-500 hover:bg-green-500"><Icon className="h-4 w-4" aria-hidden /></a>
+              ))}
+            </div>
+          </div>
+          {cols.map((c) => (
+            <div key={c.title}>
+              <div className="mb-3 text-sm font-bold">{c.title}</div>
+              <ul className="space-y-2 text-sm">
+                {c.items.map((it) => <li key={it.label}><Link to={it.to} className="text-dark-400 transition-colors hover:text-white">{it.label}</Link></li>)}
               </ul>
-            </nav>
+            </div>
           ))}
         </div>
 
-        <div className="mt-8 flex flex-col gap-2 border-t border-white/10 pt-5 text-xs text-white/60 sm:flex-row sm:items-center sm:justify-between">
-          <div>© {new Date().getFullYear()} Zolo Packing. All rights reserved.</div>
+        <div className="mt-8 flex flex-col gap-3 border-t border-white/10 pt-5 text-xs text-dark-500 md:flex-row md:items-center md:justify-between">
+          <div>© 2026 Zolo Packing Inc. All rights reserved.</div>
+          <div className="flex flex-wrap gap-x-2 gap-y-0 sm:gap-4"><a href="#" className="flex min-h-11 items-center px-1 sm:min-h-0 hover:text-white">Privacy</a><a href="#" className="flex min-h-11 items-center px-1 sm:min-h-0 hover:text-white">Terms</a><a href="#" className="flex min-h-11 items-center px-1 sm:min-h-0 hover:text-white">Cookies</a></div>
+          <div className="flex gap-3 text-[10px] uppercase tracking-wider"><span>Visa</span><span>Mastercard</span><span>Amex</span><span>UPI</span></div>
         </div>
       </div>
     </footer>
@@ -387,41 +383,11 @@ function Footer() {
 
 // ---------- ScrollToTop ----------
 function ScrollToTop() {
-  const { pathname, hash } = useLocation();
+  const { pathname } = useLocation();
   useEffect(() => {
-    if (!hash) { window.scrollTo({ top: 0, behavior: "instant" as any }); return; }
-    // Deep link to a section (e.g. /marketplace#discover): the target may not
-    // be rendered on the first frame, so retry briefly before giving up.
-    let tries = 0;
-    let timer = 0;
-    const go = () => {
-      const el = document.getElementById(decodeURIComponent(hash.slice(1)));
-      if (el) { el.scrollIntoView({ behavior: "instant" as any, block: "start" }); return; }
-      if (++tries < 20) timer = window.setTimeout(go, 50);
-      else window.scrollTo({ top: 0, behavior: "instant" as any });
-    };
-    go();
-    return () => window.clearTimeout(timer);
-  }, [pathname, hash]);
+    window.scrollTo({ top: 0, behavior: "instant" as any });
+  }, [pathname]);
   return null;
-}
-
-/** A renamed route: keeps the visitor's query string and #section, so old
-    bookmarks and shared links land on the same place under the new name.
-    `hash` is only a default for links that did not carry one. */
-function Moved({ to, hash: fallbackHash = "" }: { to: string; hash?: string }) {
-  const { search, hash } = useLocation();
-  return <Navigate to={{ pathname: to, search, hash: hash || fallbackHash }} replace />;
-}
-
-/** /helping-hand/apply → /marketplace/apply, keeping the query and defaulting to the support journey. */
-function HelpingHandApplyRedirect() {
-  const { search } = useLocation();
-  const q = new URLSearchParams(search);
-  const legacy: Record<string, string> = { START: "IDEA", GROW: "BUSINESS", WASTE_TO_WEALTH: "SUPPORT" };
-  const j = q.get("journey");
-  q.set("journey", j && legacy[j] ? legacy[j] : j && ["IDEA", "BUSINESS", "SUPPORT"].includes(j) ? j : "SUPPORT");
-  return <Navigate to={`/marketplace/apply?${q.toString()}`} replace />;
 }
 
 // ---------- WhatsApp ----------
@@ -628,10 +594,6 @@ function Shell() {
   if (loc.pathname.startsWith("/sales")) {
     return <SalesRoutes />;
   }
-  // Waste collection partners: same mobile-first pattern, own role guard.
-  if (loc.pathname.startsWith("/collector")) {
-    return <CollectorRoutes />;
-  }
   // The buyer self-service dashboard ships its own layout too. Guarded: an
   // unauthenticated visitor previously reached /account/* directly (orders,
   // addresses, invoices) and only saw empty data because the APIs 401'"'"'d.
@@ -644,6 +606,8 @@ function Shell() {
   }
   // The supplier portal (real JWT auth) ships its own layout and guards.
   if (loc.pathname.startsWith("/seller")) return <SellerRoutes />;
+  // The waste-pickup collector portal ships its own mobile layout and guard.
+  if (loc.pathname.startsWith("/collector")) return <CollectorRoutes />;
   return (
     <div className="min-h-screen flex flex-col">
       <TopBar />
@@ -675,20 +639,18 @@ function AnimatedRoutes() {
           {/* SEO paths for category / subcategory pages → the catalog listing filters. */}
           <Route path="/category/:slug" element={<CategoryRedirect />} />
           <Route path="/category/:slug/:sub" element={<CategoryRedirect />} />
-          <Route path="/zolo-rewards" element={<EcoRewards />} />
+          <Route path="/eco-rewards" element={<EcoRewards />} />
           <Route path="/adsens" element={<AdSens />} />
+          <Route path="/sustainability" element={<Navigate to="/eco-rewards" replace />} />
+          {/* Link-only pages (not in the navigation): WhatsApp messages and
+              templates send customers to these URLs, so they must resolve. */}
+          <Route path="/zolo-rewards" element={<EcoRewards />} />
           <Route path="/marketplace" element={<Marketplace />} />
           <Route path="/marketplace/apply" element={<MarketplaceApply />} />
           <Route path="/marketplace/business/:slug" element={<MarketplaceBusiness />} />
           <Route path="/marketplace/partner" element={<MarketplacePartner />} />
-          {/* Renamed routes — old links and bookmarks keep working.
-              Eco Rewards → Zolo Rewards; Startup Hand (and Helping Hand before it) → Marketplace. */}
-          <Route path="/eco-rewards" element={<Moved to="/zolo-rewards" />} />
-          <Route path="/sustainability" element={<Moved to="/zolo-rewards" />} />
-          <Route path="/startup-hand" element={<Moved to="/marketplace" />} />
-          <Route path="/startup-hand/apply" element={<Moved to="/marketplace/apply" />} />
-          <Route path="/helping-hand" element={<Moved to="/marketplace" hash="#helping-hand" />} />
-          <Route path="/helping-hand/apply" element={<HelpingHandApplyRedirect />} />
+          {/* Payment-request links (/pay/:token) sent by email and WhatsApp. */}
+          <Route path="/pay/:token" element={<PayPage />} />
            <Route path="/cart" element={<CartPage />} />
            {/* RFQ: collect many products into one request, then review/send. */}
            <Route path="/rfq" element={<RfqPage />} />
@@ -712,8 +674,6 @@ function AnimatedRoutes() {
               </BuyerGuard>
             }
           />
-          {/* Secure payment link (from a payment request). Token-only, no sign-in. */}
-          <Route path="/pay/:token" element={<PayPage />} />
           {/* Legacy storefront routes now consolidated into the buyer portal (/account/*). */}
           <Route path="/order-tracking" element={<Navigate to="/account/orders" replace />} />
           <Route path="/dashboard" element={<Navigate to="/account/dashboard" replace />} />
@@ -735,7 +695,6 @@ import RfqPage from "./pages/RfqPage";
 import Contact from "./pages/Contact";
 import AdminRoutes from "./admin/AdminRoutes";
 import SalesRoutes from "./sales/SalesRoutes";
-import CollectorRoutes from "./collector/CollectorRoutes";
 import BuyerRoutes from "./buyer/BuyerRoutes";
 import SellerRoutes from "./seller/SellerRoutes";
 import { AdminGuard, BuyerGuard } from "./components/auth/RoleGuards";
@@ -744,7 +703,12 @@ import CheckoutAddress from "./pages/checkout/CheckoutAddress";
 import CheckoutReview from "./pages/checkout/CheckoutReview";
 import CheckoutPayment from "./pages/checkout/CheckoutPayment";
 import CheckoutSuccess from "./pages/checkout/CheckoutSuccess";
+import CollectorRoutes from "./collector/CollectorRoutes";
 import PayPage from "./pages/PayPage";
+import Marketplace from "./pages/Marketplace";
+import MarketplaceApply from "./pages/MarketplaceApply";
+import MarketplaceBusiness from "./pages/MarketplaceBusiness";
+import MarketplacePartner from "./pages/MarketplacePartner";
 
 export { TopBar, Navbar, Footer };
 export type { Product };

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ExternalLink, X } from "lucide-react";
 import type { CampaignPlacement, PopupSettings } from "@/lib/api/marketing";
 import {
-  AnnouncementView, CampaignPopupView, CampaignStripView, PromotionCardView, type CampaignLike,
+  AnnouncementView, CampaignBannerView, CampaignPopupView, CampaignStripView, PromotionCardView, type CampaignLike,
 } from "@/components/marketing/CampaignViews";
 import { cn } from "@/utils/cn";
 
@@ -11,9 +11,8 @@ import { cn } from "@/utils/cn";
 // storefront-coloured canvas. What the admin sees here is what customers get.
 
 export const PLACEMENT_LABEL: Record<CampaignPlacement, string> = {
-  // Still a valid stored value on old campaigns; it no longer renders anywhere.
-  homepage_hero: "Homepage hero (moved to Website → Banners)",
   announcement_bar: "Announcement Bar",
+  homepage_hero: "Homepage Banner",
   homepage_promo_card: "Promotional Card",
   homepage_popup: "Homepage Popup",
   product_listing: "Product Listing",
@@ -23,7 +22,7 @@ export const PLACEMENT_LABEL: Record<CampaignPlacement, string> = {
 };
 
 const ORDER: CampaignPlacement[] = [
-  "announcement_bar", "homepage_promo_card", "homepage_popup", "product_listing", "product_detail", "cart", "checkout",
+  "announcement_bar", "homepage_hero", "homepage_promo_card", "homepage_popup", "product_listing", "product_detail", "cart", "checkout",
 ];
 
 export function CampaignPreviewModal({
@@ -65,6 +64,8 @@ export function CampaignPreviewModal({
             </div>
           </div>
         );
+      case "homepage_hero":
+        return <div className="p-4 sm:p-6"><CampaignBannerView campaign={campaign} /></div>;
       case "homepage_promo_card":
         return <div className="mx-auto max-w-md p-4 sm:p-6"><PromotionCardView campaign={campaign} /></div>;
       case "homepage_popup":

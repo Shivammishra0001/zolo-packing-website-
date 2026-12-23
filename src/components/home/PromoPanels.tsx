@@ -7,7 +7,7 @@ import customImage from "../../../images/kraft mailer box.png";
 // ============================================================
 // PromoPanels — the two-panel promotional area (§16).
 //
-//   LEFT   Sustainability — the eco story, routed to the real /zolo-rewards
+//   LEFT   Sustainability — the eco story, routed to the real /eco-rewards
 //          page (the only eco destination that exists).
 //   RIGHT  Custom packaging — the B2B service pitch, routed to /rfq.
 //
@@ -57,8 +57,8 @@ export function PromoPanels() {
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-dark-600">
                 Recyclable board, kraft paper and compostable mailers — responsible choices that still protect what you ship.
               </p>
-              <Link to="/zolo-rewards" className="btn btn-green btn-sm mt-5 self-start">
-                Explore Zolo Rewards <ArrowRight className="h-4 w-4" aria-hidden />
+              <Link to="/eco-rewards" className="btn btn-green btn-sm mt-5 self-start">
+                Explore Eco Rewards <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
 

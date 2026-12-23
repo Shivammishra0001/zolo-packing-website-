@@ -147,6 +147,43 @@ export function AnnouncementView({ campaign, onNavigate }: { campaign: CampaignL
   );
 }
 
+// ---------- Homepage banner (hero placement) ----------
+
+export function CampaignBannerView({ campaign, onNavigate }: { campaign: CampaignLike; onNavigate?: () => void }) {
+  // Image-only: the artwork IS the banner. The whole image is the link.
+  if (campaign.contentType === "image") {
+    const img = (
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[12px] border border-dark-200 bg-dark-100 shadow-card sm:aspect-[21/7]">
+        <CampaignImage campaign={campaign} />
+        {campaign.buttonLink && campaign.buttonText && (
+          <span className="btn btn-white btn-sm absolute bottom-4 left-4 shadow-card">
+            {campaign.buttonText} <ArrowRight className="h-4 w-4" aria-hidden />
+          </span>
+        )}
+      </div>
+    );
+    return campaign.buttonLink ? <CampaignLink campaign={campaign} onNavigate={onNavigate} className="block">{img}</CampaignLink> : img;
+  }
+
+  const hasImage = Boolean(campaign.imageUrl);
+  return (
+    <div className="relative overflow-hidden rounded-[12px] border border-white/10 bg-navy-900 text-white shadow-card">
+      <div className={cn("grid items-stretch", hasImage && "md:grid-cols-2")}>
+        <div className="flex flex-col items-start justify-center gap-4 p-5 sm:p-8">
+          <Badge text={campaign.badgeText} />
+          <CampaignCopy campaign={campaign} invert />
+          <CtaButton campaign={campaign} variant="primary" size="sm" onNavigate={onNavigate} />
+        </div>
+        {hasImage && (
+          <div className="relative order-first aspect-[16/9] w-full overflow-hidden md:order-none md:aspect-auto md:min-h-[260px] md:max-h-[360px]">
+            <CampaignImage campaign={campaign} className="md:absolute md:inset-0" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------- Promotional card ----------
 
 export function PromotionCardView({ campaign, onNavigate }: { campaign: CampaignLike; onNavigate?: () => void }) {

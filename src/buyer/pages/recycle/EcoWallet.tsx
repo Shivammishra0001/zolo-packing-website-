@@ -114,7 +114,7 @@ export default function EcoWallet({ wallet, onChanged }: { wallet: Wallet; onCha
         </div>
       )}
 
-      <Panel title={`My Zolo Rewards coupons (${wallet.coupons.length})`}>
+      <Panel title={`My Eco Reward coupons (${wallet.coupons.length})`}>
         {wallet.coupons.length === 0
           ? <EmptyState icon={Ticket} title="No coupons yet" message="Coupons you redeem with Eco Credits appear here." />
           : <div className="space-y-3">{wallet.coupons.map((c) => <CouponCard key={c.id} c={c} />)}</div>}
