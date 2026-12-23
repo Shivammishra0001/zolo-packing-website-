@@ -57,8 +57,8 @@ adminRecyclingRouter.post("/rules/:id/deactivate", wrap(async (req, res) => ok(r
 adminRecyclingRouter.delete("/rules/:id", wrap(async (req, res) => ok(res, await recycling.archiveRule(req.user.id, req.params.id))));
 
 adminRecyclingRouter.get("/requests", wrap(async (req, res) => {
-  const { status, material, q, take, skip } = req.query;
-  ok(res, await recycling.adminList({ status, material, q, take, skip }));
+  const { status, material, source, q, take, skip } = req.query;
+  ok(res, await recycling.adminList({ status, material, source, q, take, skip }));
 }));
 adminRecyclingRouter.get("/requests/:id", wrap(async (req, res) => ok(res, await recycling.adminGet(req.params.id))));
 adminRecyclingRouter.get("/requests/:id/files/:fileId/download", wrap(async (req, res) => {
@@ -69,6 +69,7 @@ adminRecyclingRouter.post("/requests/:id/pickup", wrap(async (req, res) => ok(re
 adminRecyclingRouter.post("/requests/:id/received", wrap(async (req, res) => ok(res, await recycling.adminMarkReceived(req.user.id, req.params.id))));
 adminRecyclingRouter.post("/requests/:id/verify", wrap(async (req, res) => ok(res, await recycling.adminVerify(req.user.id, req.params.id, req.body ?? {}))));
 adminRecyclingRouter.post("/requests/:id/approve", wrap(async (req, res) => ok(res, await recycling.adminApprove(req.user.id, req.params.id, req.body ?? {}))));
+adminRecyclingRouter.post("/requests/:id/payout-paid", wrap(async (req, res) => ok(res, await recycling.adminMarkPayoutPaid(req.user.id, req.params.id, req.body ?? {}))));
 adminRecyclingRouter.post("/requests/:id/reject", wrap(async (req, res) => ok(res, await recycling.adminReject(req.user.id, req.params.id, req.body ?? {}))));
 
 export const adminEcoCreditsRouter = Router();

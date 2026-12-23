@@ -31,6 +31,7 @@ import { tiers } from "../components/eco/EcoRewardsComponents";
 import { useAuthSession } from "../components/auth/AuthContext";
 import { useAuthGuard } from "../components/auth/AuthGuard";
 import { ecoCreditsApi, fmtQty, recyclingApi, type RecyclingProgram } from "../lib/api/recycling";
+import { SlotMedia } from "@/components/banners/BannerView";
 
 /* =========================================================
    ECO REWARDS — the one sustainability / circular-economy page.
@@ -283,13 +284,21 @@ export default function EcoRewards() {
           </motion.div>
 
           <div className="relative -mx-[var(--shell-pad)] min-h-[300px] sm:min-h-[380px] lg:mx-0 lg:-mr-[var(--shell-pad)] lg:min-h-0">
-            <img
-              src={heroScene}
-              alt="ZOLO kraft and green branded boxes on a table beside leafy plants"
-              width={1728}
-              height={918}
-              fetchPriority="high"
-              className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
+            {/* Admin → Banners → "Zolo Rewards hero" replaces this image; the copy stays. */}
+            <SlotMedia
+              placement="rewards"
+              priority
+              sizes="(min-width: 1024px) 54vw, 100vw"
+              fallback={
+                <img
+                  src={heroScene}
+                  alt="ZOLO kraft and green branded boxes on a table beside leafy plants"
+                  width={1728}
+                  height={918}
+                  fetchPriority="high"
+                  className="absolute inset-0 h-full w-full object-cover object-[62%_center]"
+                />
+              }
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#f7fbf8] via-transparent to-transparent lg:from-[#f7fbf8] lg:via-[#f7fbf8]/0" aria-hidden />
             {/* Floating impact card */}

@@ -1,4 +1,6 @@
-// WhatsApp — the WhatsAppProvider behind the notification service (Meta Cloud API).
+// WhatsApp — the WhatsAppProvider behind the notification service and the
+// WhatsApp assistant. Providers: Meta Cloud API ("meta") or the Kapso proxy of
+// the same API ("kapso").
 //
 // Contract (shared with email.mjs):
 //   - Called ONLY after the relevant transaction has committed. A delivery
@@ -58,15 +60,123 @@ export function buildNewRfqMessage(rfq, { adminBaseUrl } = {}) {
   return lines.join("\n");
 }
 
-async function sendViaMeta(w, to, body) {
-  const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${w.phoneNumberId}/messages`, {
-    method: "POST",
+const KAPSO_GRAPH_VERSION = "v24.0";
+const REQUEST_TIMEOUT_MS = 10_000;
+/** Waits before retry 1 and retry 2. Only transient failures are retried. */
+const RETRY_DELAYS_MS = [500, 1500];
+const RETRYABLE_STATUS = new Set([409, 429, 500, 502, 503, 504]);
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+class WhatsAppApiError extends Error {
+  constructor(message, { status = null, retryable = false } = {}) {
+    super(message);
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+/**
+ * Kapso API host (no path). HTTPS only; plain HTTP is accepted for a local
+ * test double and nothing else, so a mis-set env var cannot send the API key
+ * in clear text.
+ */
+export function kapsoBaseUrl(raw = process.env.KAPSO_API_BASE_URL) {
+  const value = String(raw || "https://api.kapso.ai").trim().replace(/\/+$/, "");
+  const url = new URL(value);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname))) {
+    throw new WhatsAppApiError("KAPSO_API_BASE_URL must use https");
+  }
+  return value;
+}
+
+/** POST /{phone_number_id}/messages for either provider. */
+function providerPost(w, message) {
+  const payload = JSON.stringify(message);
+  if (w.provider === "kapso") {
+    return {
+      url: `${kapsoBaseUrl()}/meta/whatsapp/${KAPSO_GRAPH_VERSION}/${encodeURIComponent(w.phoneNumberId)}/messages`,
+      headers: { "X-API-Key": w.accessToken, "Content-Type": "application/json" },
+      payload,
+    };
+  }
+  return {
+    url: `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(w.phoneNumberId)}/messages`,
     headers: { Authorization: `Bearer ${w.accessToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body } }),
-  });
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(payload?.error?.message || `WhatsApp API responded ${res.status}`);
-  return payload?.messages?.[0]?.id ?? null;
+    payload,
+  };
+}
+
+async function postOnce({ url, headers, payload }, { expectId = true } = {}) {
+  let res;
+  try {
+    res = await fetch(url, { method: "POST", headers, body: payload, redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (e) {
+    throw new WhatsAppApiError(`WhatsApp API unreachable: ${e.message}`, { retryable: true });
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const code = data?.error?.code ? ` (code ${data.error.code})` : "";
+    throw new WhatsAppApiError(`${data?.error?.message || `WhatsApp API responded ${res.status}`}${code}`, { status: res.status, retryable: RETRYABLE_STATUS.has(res.status) });
+  }
+  if (expectId) {
+    const id = data?.messages?.[0]?.id;
+    if (!id) throw new WhatsAppApiError("WhatsApp API accepted the request but returned no message id");
+    return id;
+  }
+  return null;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Low-level send of any message object (text, template…) through the
+ * configured provider (Meta Cloud API or the Kapso proxy). `message.to` is
+ * normalised here. Retries transient failures (network, 409, 429, 5xx) twice;
+ * a 4xx such as an expired 24-hour window fails at once. No bookkeeping — the
+ * caller records the outcome. Never throws.
+ * @returns {Promise<{status:"SENT"|"FAILED"|"SKIPPED", providerMessageId?:string|null, error?:string|null, retryable?:boolean}>}
+ */
+export async function deliverWhatsAppMessage(message) {
+  const s = await getNotificationSettings();
+  if (!isWhatsAppConfigured(s)) return { status: "SKIPPED", error: "WhatsApp provider not configured" };
+  const recipient = toWhatsAppNumber(message?.to);
+  if (!recipient) return { status: "SKIPPED", error: "No recipient number" };
+  let request;
+  try {
+    request = providerPost(s.whatsapp, { messaging_product: "whatsapp", recipient_type: "individual", ...message, to: recipient });
+  } catch (e) {
+    return { status: "FAILED", error: e.message, retryable: false };
+  }
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return { status: "SENT", providerMessageId: await postOnce(request), error: null };
+    } catch (e) {
+      if (!e.retryable || attempt >= RETRY_DELAYS_MS.length) return { status: "FAILED", error: String(e.message).slice(0, 500), retryable: Boolean(e.retryable) };
+      await sleep(RETRY_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+/** Plain-text send; see deliverWhatsAppMessage. Only valid inside the 24-hour window. */
+export function deliverWhatsAppText({ to, body }) {
+  return deliverWhatsAppMessage({ to, type: "text", text: { body: String(body ?? "").slice(0, 4096), preview_url: false } });
+}
+
+/**
+ * Mark an inbound message read and show "typing…" to the customer while a
+ * reply is prepared (WhatsApp clears it on send or after ~25 s). Best effort:
+ * one attempt, never throws, never blocks the reply.
+ */
+export async function showTyping(wamid) {
+  try {
+    const s = await getNotificationSettings();
+    if (!wamid || !isWhatsAppConfigured(s)) return false;
+    await postOnce(providerPost(s.whatsapp, { messaging_product: "whatsapp", status: "read", message_id: wamid, typing_indicator: { type: "text" } }), { expectId: false });
+    return true;
+  } catch (e) {
+    console.warn("[WhatsApp] typing indicator failed:", e.message);
+    return false;
+  }
 }
 
 /**
@@ -100,16 +210,15 @@ export async function sendWhatsApp({ to, body, messageType = "whatsapp", entityT
     return { status: "SKIPPED", error: reason, deliveryId: delivery?.id ?? null };
   }
 
-  try {
-    const messageId = await sendViaMeta(s.whatsapp, recipient, body);
-    if (delivery) await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: "SENT", providerMessageId: messageId, sentAt: new Date() } }).catch(() => {});
-    return { status: "SENT", providerMessageId: messageId, deliveryId: delivery?.id ?? null };
-  } catch (e) {
-    const error = String(e.message).slice(0, 500);
-    console.error(`[WhatsApp] ${messageType} FAILED:`, error);
-    if (delivery) await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: "FAILED", error, failedAt: new Date() } }).catch(() => {});
-    return { status: "FAILED", error, deliveryId: delivery?.id ?? null };
+  const result = await deliverWhatsAppText({ to: recipient, body });
+  if (result.status === "SENT") {
+    if (delivery) await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: "SENT", providerMessageId: result.providerMessageId, sentAt: new Date() } }).catch(() => {});
+    return { status: "SENT", providerMessageId: result.providerMessageId, deliveryId: delivery?.id ?? null };
   }
+  const error = result.error || "WhatsApp send failed";
+  console.error(`[WhatsApp] ${messageType} FAILED:`, error);
+  if (delivery) await prisma.notificationDelivery.update({ where: { id: delivery.id }, data: { status: "FAILED", error, failedAt: new Date() } }).catch(() => {});
+  return { status: "FAILED", error, deliveryId: delivery?.id ?? null };
 }
 
 /** Admin "Test WhatsApp": really sends through the configured provider. */
@@ -150,3 +259,17 @@ export async function sendNewRfqNotification(rfqId) {
     return { status: "FAILED", error: e.message };
   }
 }
+
+// Reply buttons: WhatsApp allows 3, titles of at most 20 characters, a body of
+// at most 1024. An optional image header must be a public HTTPS URL.
+const MAX_REPLY_BUTTON_TITLE = 20;
+const MAX_INTERACTIVE_BODY = 1024;
+export const interactiveButtons = (body, list, { imageUrl = null } = {}) => ({
+  type: "interactive",
+  interactive: {
+    type: "button",
+    ...(imageUrl && /^https:\/\//.test(imageUrl) ? { header: { type: "image", image: { link: imageUrl } } } : {}),
+    body: { text: body.slice(0, MAX_INTERACTIVE_BODY) },
+    action: { buttons: list.slice(0, 3).map(([id, title]) => ({ type: "reply", reply: { id, title: title.slice(0, MAX_REPLY_BUTTON_TITLE) } })) },
+  },
+});

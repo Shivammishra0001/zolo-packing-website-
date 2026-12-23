@@ -7,7 +7,7 @@ import { prisma } from "./lib/prisma.mjs";
 import { env, isAllowedOrigin } from "./lib/env.mjs";
 import { ok, wrap, errorHandler } from "./lib/http.mjs";
 import { UPLOADS_PATH } from "./lib/storage.mjs";
-import { authenticate, requireAdmin, requireSeller, requireBuyer, requireSalesperson, loadSupplierOrg, requireWritableSupplier } from "./middleware/auth.mjs";
+import { authenticate, requireAdmin, requireSeller, requireBuyer, requireSalesperson, requireRole, loadSupplierOrg, requireWritableSupplier } from "./middleware/auth.mjs";
 import { authRouter } from "./routes/auth.mjs";
 import { productsRouter } from "./routes/products.mjs";
 import { categoriesRouter } from "./routes/categories.mjs";
@@ -22,10 +22,14 @@ import { addressRouter } from "./routes/addresses.mjs";
 import { orderRouter } from "./routes/orders.mjs";
 import { adminSettingsRouter } from "./routes/settings.mjs";
 import { adminCouponsRouter, adminCampaignsRouter, publicCampaignsRouter } from "./routes/marketing.mjs";
+import { adminBannersRouter, publicBannersRouter } from "./routes/banners.mjs";
 import { publicRecyclingRouter, recyclingRouter, ecoCreditsRouter, adminRecyclingRouter, adminEcoCreditsRouter } from "./routes/recycling.mjs";
+import { adminPickupRouter, collectorRouter } from "./routes/waste-pickup.mjs";
 import { adminPaymentRequestsRouter, buyerPaymentRequestsRouter, publicPayRouter } from "./routes/payment-requests.mjs";
 import { publicStartupHandRouter, startupHandRouter, adminStartupHandRouter } from "./routes/startup-hand.mjs";
 import { publicMarketplaceRouter, adminMarketplaceRouter } from "./routes/marketplace-listings.mjs";
+import { kapsoWebhookRouter } from "./routes/whatsapp-webhook.mjs";
+import { adminWhatsAppRouter } from "./routes/admin-whatsapp.mjs";
 
 export function createApp() {
   const app = express();
@@ -114,6 +118,9 @@ export function createApp() {
   // so this never has to hold a whole 500 MB catalog — 60 MB is generous
   // headroom for one image (~13 MB base64) or a batch of product rows.
   // Overflow surfaces as HTTP 413 (see errorHandler).
+  // Kapso WhatsApp webhook: needs the raw bytes for its HMAC signature, so it
+  // is mounted before the JSON parser (see routes/whatsapp-webhook.mjs).
+  app.use("/api/v1/webhooks/kapso/whatsapp", kapsoWebhookRouter());
   app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "60mb" }));
   app.use("/uploads", express.static(UPLOADS_PATH, { maxAge: "7d", immutable: true }));
 
@@ -165,6 +172,8 @@ export function createApp() {
   // Live marketing campaigns — public, and mounted BEFORE the buyer-guarded
   // routers below (orderRouter is mounted at the API root behind authenticate).
   app.use(`${API}/campaigns`, publicCampaignsRouter);
+  // Live website banners (published snapshots only) — public as well.
+  app.use(`${API}/banners`, publicBannersRouter);
   // What can be recycled + what it earns (live rules/settings) — public too.
   app.use(`${API}/recycling`, publicRecyclingRouter);
   app.use(`${API}/startup-hand`, publicStartupHandRouter);
@@ -200,12 +209,17 @@ export function createApp() {
   app.use(`${API}/returns`, authenticate, requireBuyer, returnsRouter);
   app.use(`${API}/admin/returns`, authenticate, requireAdmin, adminReturnsRouter);
   app.use(`${API}/admin/recycling`, authenticate, requireAdmin, adminRecyclingRouter);
+  app.use(`${API}/admin/recycling`, authenticate, requireAdmin, adminPickupRouter);
+  // Waste collection partners: only their own assigned pickups.
+  app.use(`${API}/collector`, authenticate, requireRole("collection_partner"), collectorRouter);
   app.use(`${API}/admin/eco-credits`, authenticate, requireAdmin, adminEcoCreditsRouter);
   app.use(`${API}/admin/startup-hand`, authenticate, requireAdmin, adminStartupHandRouter);
   app.use(`${API}/admin/marketplace`, authenticate, requireAdmin, adminMarketplaceRouter);
+  app.use(`${API}/admin/whatsapp`, authenticate, requireAdmin, adminWhatsAppRouter);
 
   // Admin settings (payment methods, notifications) + payment requests.
   app.use(`${API}/admin/settings`, authenticate, requireAdmin, adminSettingsRouter);
+  app.use(`${API}/admin/banners`, authenticate, requireAdmin, adminBannersRouter);
   app.use(`${API}/admin/payment-requests`, authenticate, requireAdmin, adminPaymentRequestsRouter);
   app.use(`${API}/admin/coupons`, authenticate, requireAdmin, adminCouponsRouter);
   app.use(`${API}/admin/campaigns`, authenticate, requireAdmin, adminCampaignsRouter);

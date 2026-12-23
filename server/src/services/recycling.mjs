@@ -15,8 +15,10 @@ import { z, ZodError } from "zod";
 import { prisma } from "../lib/prisma.mjs";
 import { badRequest, conflict, forbidden, notFound } from "../lib/http.mjs";
 import { putPrivate, readPrivate } from "../lib/storage.mjs";
+import { calculatePayout } from "./waste-pickup/estimate.mjs";
 import { recordEvent, notify, notifyRoles } from "./events.mjs";
 import { getSettingsRow, postTransaction, publicReward } from "./eco-credits.mjs";
+import { queueTemplate } from "./whatsapp-notify/queue.mjs";
 
 export const RECYCLING_UNITS = ["kg", "g", "piece", "litre"];
 export const RECYCLING_CONDITIONS = ["clean", "mixed", "contaminated", "damaged"];
@@ -35,7 +37,7 @@ const fromMilli = (m) => (m == null ? null : m / 1000);
 const fromX100 = (v) => (v == null ? null : v / 100);
 const trimNum = (n) => Number(n.toFixed(3)).toString();
 
-const quantity = (label) =>
+export const quantity = (label) =>
   z.number({ invalid_type_error: `${label} must be a number` }).positive(`${label} must be greater than 0`).max(1_000_000)
     .refine((n) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6, `${label} can have at most 3 decimals`);
 
@@ -64,9 +66,13 @@ function calculation(request, rule, verifiedQuantityMilli) {
     throw badRequest(`Verified quantity is above the rule maximum of ${trimNum(rule.maxQuantityMilli / 1000)} ${rule.unit}`, "ABOVE_MAXIMUM");
   }
   const credits = calculateCredits(verifiedQuantityMilli, rule.creditsPerUnitX100);
+  const payoutMinor = calculatePayout(verifiedQuantityMilli, rule.payoutPerUnitMinor);
   const qty = trimNum(verifiedQuantityMilli / 1000);
   const rate = trimNum(rule.creditsPerUnitX100 / 100);
   return {
+    payoutPerUnit: rule.payoutPerUnitMinor != null ? rule.payoutPerUnitMinor / 100 : null,
+    payoutAmount: payoutMinor != null ? payoutMinor / 100 : null,
+    payoutFormula: payoutMinor != null ? `${qty} ${rule.unit} × ₹${trimNum(rule.payoutPerUnitMinor / 100)}/${rule.unit} = ₹${trimNum(payoutMinor / 100)}` : null,
     ruleId: rule.id,
     material: rule.material,
     unit: rule.unit,
@@ -86,17 +92,22 @@ const cleanMaterial = (s) => s.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim
 const ruleFields = {
   material: z.string().transform(cleanMaterial).pipe(z.string().min(2, "Enter the material").max(60)),
   unit: z.enum(RECYCLING_UNITS),
-  creditsPerUnit: z.number().positive("Credits per unit must be greater than 0").max(1_000_000)
+  creditsPerUnit: z.number().min(0, "Credits per unit cannot be negative").max(1_000_000)
     .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "Use at most 2 decimals"),
+  // Optional cash paid per unit, in rupees (stored as paise). null = credits only.
+  payoutPerUnit: z.number().positive("Cash rate must be greater than 0").max(100_000)
+    .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "Use at most 2 decimals").nullable().optional(),
   minQuantity: quantity("Minimum quantity").nullable().optional(),
   maxQuantity: quantity("Maximum quantity").nullable().optional(),
   isActive: z.boolean().optional(),
 };
-const ruleCreate = z.object(ruleFields).strict();
+const earnsSomething = (v) => v.creditsPerUnit > 0 || (v.payoutPerUnit ?? 0) > 0;
+const ruleCreate = z.object(ruleFields).strict().refine(earnsSomething, { message: "Set Eco Credits per unit, a cash rate, or both", path: ["creditsPerUnit"] });
 const ruleUpdate = z.object(ruleFields).partial().strict();
 
 const shapeRule = (r) => ({
   id: r.id, material: r.material, unit: r.unit, creditsPerUnit: fromX100(r.creditsPerUnitX100),
+  payoutPerUnit: r.payoutPerUnitMinor != null ? r.payoutPerUnitMinor / 100 : null,
   minQuantity: fromMilli(r.minQuantityMilli), maxQuantity: fromMilli(r.maxQuantityMilli),
   isActive: r.isActive, archived: Boolean(r.archivedAt), timesUsed: r._count?.requests ?? undefined,
   createdAt: r.createdAt, updatedAt: r.updatedAt,
@@ -125,6 +136,7 @@ export async function createRule(adminId, body) {
   const rule = await prisma.recyclingRule.create({
     data: {
       material: v.material, unit: v.unit, creditsPerUnitX100: Math.round(v.creditsPerUnit * 100),
+      payoutPerUnitMinor: v.payoutPerUnit != null ? Math.round(v.payoutPerUnit * 100) : null,
       minQuantityMilli: v.minQuantity != null ? toMilli(v.minQuantity) : null,
       maxQuantityMilli: v.maxQuantity != null ? toMilli(v.maxQuantity) : null,
       isActive: v.isActive !== false, createdById: adminId,
@@ -147,6 +159,10 @@ export async function updateRule(adminId, id, body) {
   if (v.material !== undefined) data.material = v.material;
   if (v.unit !== undefined) data.unit = v.unit;
   if (v.creditsPerUnit !== undefined) data.creditsPerUnitX100 = Math.round(v.creditsPerUnit * 100);
+  if (v.payoutPerUnit !== undefined) data.payoutPerUnitMinor = v.payoutPerUnit != null ? Math.round(v.payoutPerUnit * 100) : null;
+  const credits = data.creditsPerUnitX100 ?? existing.creditsPerUnitX100;
+  const payout = data.payoutPerUnitMinor !== undefined ? data.payoutPerUnitMinor : existing.payoutPerUnitMinor;
+  if (credits <= 0 && !(payout > 0)) throw issue("creditsPerUnit", "Set Eco Credits per unit, a cash rate, or both");
   if (v.minQuantity !== undefined) data.minQuantityMilli = v.minQuantity != null ? toMilli(v.minQuantity) : null;
   if (v.maxQuantity !== undefined) data.maxQuantityMilli = v.maxQuantity != null ? toMilli(v.maxQuantity) : null;
   if (v.isActive !== undefined) data.isActive = v.isActive;
@@ -163,6 +179,8 @@ export async function updateRule(adminId, id, body) {
       metadata: {
         material: rule.material, unit: rule.unit, fields: changed,
         creditsPerUnitBefore: fromX100(existing.creditsPerUnitX100), creditsPerUnitAfter: fromX100(rule.creditsPerUnitX100),
+        payoutPerUnitBefore: existing.payoutPerUnitMinor != null ? existing.payoutPerUnitMinor / 100 : null,
+        payoutPerUnitAfter: rule.payoutPerUnitMinor != null ? rule.payoutPerUnitMinor / 100 : null,
       },
     });
   }
@@ -205,6 +223,9 @@ const requestInclude = {
   files: { orderBy: { createdAt: "asc" } },
   history: { orderBy: { createdAt: "asc" } },
   rule: true,
+  pickupSlotWindow: true,
+  wasteQuote: true,
+  assignments: { orderBy: { offeredAt: "desc" }, include: { collector: { include: { user: { select: { firstName: true, lastName: true, phone: true } } } } } },
   user: { select: { id: true, email: true, firstName: true, lastName: true, phone: true } },
 };
 
@@ -246,8 +267,38 @@ function shapeRequest(r, { forAdmin = false } = {}) {
     out.adminNotes = r.adminNotes;
     out.ruleId = r.ruleId;
     out.verifiedAt = r.verifiedAt;
+    out.files = (r.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, mimeType: f.mimeType, size: f.size, kind: f.kind, createdAt: f.createdAt }));
+    out.source = r.source;
+    out.whatsapp = r.source === "whatsapp" ? whatsappDetails(r) : null;
+    out.payout = {
+      status: r.payoutStatus, amount: r.payoutAmountMinor != null ? r.payoutAmountMinor / 100 : null,
+      perUnit: (r.rulePayoutPerUnitMinor ?? r.rule?.payoutPerUnitMinor) != null ? (r.rulePayoutPerUnitMinor ?? r.rule.payoutPerUnitMinor) / 100 : null,
+      paidAt: r.payoutPaidAt, reference: r.payoutReference,
+    };
   }
   return out;
+}
+
+/** WhatsApp-origin details for the admin: estimate, AI analysis, location, slot, collector. */
+function whatsappDetails(r) {
+  const q = r.wasteQuote;
+  const assignments = (r.assignments ?? []).map((a) => ({
+    id: a.id, status: a.status, method: a.method, distanceKm: a.distanceKm, offeredAt: a.offeredAt, expiresAt: a.expiresAt, respondedAt: a.respondedAt, note: a.note,
+    collector: { id: a.collectorId, name: [a.collector?.user?.firstName, a.collector?.user?.lastName].filter(Boolean).join(" "), phone: a.collector?.user?.phone ?? null, vehicleType: a.collector?.vehicleType },
+  }));
+  return {
+    conversationId: q?.conversationId ?? null, quoteNumber: q?.quoteNumber ?? null, quoteId: q?.id ?? null,
+    // Combined observations across the photos (per-photo detail stays in the database).
+    analysis: q?.analysis?.combined ?? null, analysisModel: q?.analysisModel ?? null, analysisSeconds: q?.analysisMs != null ? Math.round(q.analysisMs / 1000) : null,
+    customerNotes: q?.customerNotes ?? null, limitations: q?.limitations ?? [],
+    estimatedMinKg: r.estimatedMinGrams != null ? r.estimatedMinGrams / 1000 : null, estimatedMaxKg: r.estimatedMaxGrams != null ? r.estimatedMaxGrams / 1000 : null,
+    rate: q ? { creditsPerUnit: q.creditsPerUnitX100 != null ? q.creditsPerUnitX100 / 100 : null, payoutPerUnit: q.payoutPerUnitMinor != null ? q.payoutPerUnitMinor / 100 : null, unit: q.unit } : null,
+    estimate: q ? { creditsMin: q.creditsMin, creditsMax: q.creditsMax, payoutMin: q.payoutMinMinor != null ? q.payoutMinMinor / 100 : null, payoutMax: q.payoutMaxMinor != null ? q.payoutMaxMinor / 100 : null } : null,
+    location: { latitude: r.pickupLatitude, longitude: r.pickupLongitude, landmark: r.pickupLandmark, address: r.pickupLine1 },
+    slot: { startsAt: r.pickupScheduledFor, endsAt: r.pickupSlotEndsAt, label: r.pickupSlotWindow?.label ?? null },
+    customerConfirmedAt: r.customerConfirmedAt, collectedAt: r.collectedAt,
+    assignments, activeAssignment: assignments.find((a) => ["OFFERED", "ACCEPTED", "COMPLETED"].includes(a.status)) ?? null,
+  };
 }
 
 const NOTICE = {
@@ -257,11 +308,26 @@ const NOTICE = {
   APPROVED: (r) => ({ title: "Eco Credits awarded", body: `${r.creditsAwarded} Eco Credits for ${r.requestNumber}.` }),
   REJECTED: (r) => ({ title: "Recycling request rejected", body: `${r.requestNumber}: ${r.rejectionReason ?? "see details"}.` }),
 };
+// WhatsApp template per recycling status (sent only when approved + enabled).
+const RECYCLING_TEMPLATE = Object.freeze({ PICKUP_SCHEDULED: "pickup_confirmed", RECEIVED: "waste_collected", APPROVED: "rewards_credited" });
+
 async function notifyCustomer(r) {
   const make = NOTICE[r.status];
   if (!make) return;
   try { await notify({ userId: r.userId, type: `recycling.${r.status.toLowerCase()}`, ...make(r), entityType: "RecyclingRequest", entityId: r.id }); }
   catch (e) { console.error("[recycling] customer notification failed:", e.message); }
+  const key = RECYCLING_TEMPLATE[r.status];
+  if (!key) return;
+  try {
+    // Each (re)scheduling is a new fact — even back to an earlier date — so the
+    // dedupe key counts the schedulings recorded in the status history.
+    const scheduling = key === "pickup_confirmed"
+      ? `pickup-${await prisma.recyclingStatusHistory.count({ where: { recyclingRequestId: r.id, toStatus: "PICKUP_SCHEDULED" } })}`
+      : null;
+    await queueTemplate({ key, userId: r.userId, entityType: "RecyclingRequest", entityId: r.id, dedupeSuffix: scheduling });
+  } catch (e) {
+    console.error("[recycling] WhatsApp template could not be queued:", e.message);
+  }
 }
 
 async function move(tx, r, toStatus, { actorId = null, note = null, data = {} } = {}) {
@@ -270,6 +336,13 @@ async function move(tx, r, toStatus, { actorId = null, note = null, data = {} } 
     data: { status: toStatus, ...data, ...(["APPROVED", "REJECTED", "CANCELLED"].includes(toStatus) ? { closedAt: new Date() } : {}) },
   });
   await tx.recyclingStatusHistory.create({ data: { recyclingRequestId: r.id, fromStatus: r.status, toStatus, changedById: actorId, note } });
+  // A closed pickup must not stay with a collector (they would keep the customer's address).
+  if (toStatus === "REJECTED" || toStatus === "CANCELLED") {
+    await tx.pickupAssignment.updateMany({
+      where: { recyclingRequestId: r.id, status: { in: ["OFFERED", "ACCEPTED"] } },
+      data: { status: "CANCELLED", respondedAt: new Date(), note: `Recycling request ${toStatus.toLowerCase()}` },
+    });
+  }
   return updated;
 }
 
@@ -285,7 +358,7 @@ const createSchema = z.object({
   pickupAddressId: z.string().min(1, "Choose a pickup address"),
 }).strict(); // .strict(): a customer-sent `credits` / `verifiedQuantity` is a 400, not ignored
 
-async function nextRequestNumber(tx) {
+export async function nextRequestNumber(tx) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('recycling-request-number'))`;
   const head = `RCY-${new Date().getFullYear()}-`;
   const last = await tx.recyclingRequest.findFirst({ where: { requestNumber: { startsWith: head } }, orderBy: { requestNumber: "desc" }, select: { requestNumber: true } });
@@ -319,6 +392,7 @@ export async function createRequest(userId, body) {
     }, tx);
     return row;
   });
+  await queueTemplate({ key: "recycling_request_received", userId, entityType: "RecyclingRequest", entityId: created.id });
   return getMine(userId, created.id);
 }
 
@@ -388,11 +462,12 @@ export async function readFile(reader, requestId, fileId) {
 // Requests — admin
 // ---------------------------------------------------------------------------
 
-export async function adminList({ status, material, q, take = 50, skip = 0 } = {}) {
+export async function adminList({ status, material, source, q, take = 50, skip = 0 } = {}) {
   const where = {};
   if (status === "open") where.status = { in: OPEN_STATUSES };
   else if (status && status !== "all") where.status = status;
   if (material) where.material = { equals: String(material), mode: "insensitive" };
+  if (source === "whatsapp" || source === "web") where.source = source;
   const term = String(q ?? "").trim();
   if (term) {
     where.OR = [
@@ -492,9 +567,17 @@ export async function adminApprove(adminId, id, body = {}) {
     if (!r.ruleId || r.verifiedQuantityMilli == null) throw conflict("Verify the quantity and rule before approving", "NOT_VERIFIED");
     const rule = await tx.recyclingRule.findUnique({ where: { id: r.ruleId } });
     const calc = calculation(r, rule, r.verifiedQuantityMilli);
-    if (calc.credits <= 0) throw badRequest("This quantity earns 0 Eco Credits — reject the request or correct the verification", "ZERO_CREDITS");
+    const payoutMinor = calculatePayout(r.verifiedQuantityMilli, rule.payoutPerUnitMinor);
+    if (calc.credits <= 0 && !(payoutMinor > 0)) throw badRequest("This quantity earns nothing — reject the request or correct the verification", "ZERO_CREDITS");
     if (body.expectedCredits !== undefined && Number(body.expectedCredits) !== calc.credits) {
       throw conflict(`The rule changed — this request now earns ${calc.credits} Eco Credits. Review and approve again.`, "CALCULATION_CHANGED");
+    }
+    // Same staleness check for cash (rupees as the admin saw them; null = no cash rate).
+    if (body.expectedPayout !== undefined) {
+      const expectedMinor = body.expectedPayout == null ? null : Math.round(Number(body.expectedPayout) * 100);
+      if (expectedMinor !== (payoutMinor ?? null)) {
+        throw conflict(`The cash rate changed — this request now pays ${payoutMinor != null ? `₹${trimNum(payoutMinor / 100)}` : "no cash"}. Review and approve again.`, "CALCULATION_CHANGED");
+      }
     }
 
     const updated = await move(tx, r, "APPROVED", {
@@ -502,20 +585,37 @@ export async function adminApprove(adminId, id, body = {}) {
       data: {
         ruleMaterial: rule.material, ruleUnit: rule.unit, ruleCreditsPerUnitX100: rule.creditsPerUnitX100,
         calculatedCredits: calc.credits, creditsAwarded: calc.credits, approvedById: adminId, approvedAt: new Date(),
+        // Cash frozen from the verified weight; paying it out is a separate, recorded admin step.
+        rulePayoutPerUnitMinor: rule.payoutPerUnitMinor, payoutAmountMinor: payoutMinor,
+        payoutStatus: payoutMinor > 0 ? "DUE" : "NOT_APPLICABLE",
       },
     });
     // unique (type, source, referenceId) => a request can be rewarded only once.
-    await postTransaction(tx, {
+    if (calc.credits > 0) await postTransaction(tx, {
       userId: r.userId, type: "RECYCLING_REWARD", amount: calc.credits, source: "RecyclingRequest", referenceId: r.id,
       description: `Recycled ${rule.material.toLowerCase()} — ${trimNum(r.verifiedQuantityMilli / 1000)} ${rule.unit}`, createdById: adminId,
     });
-    const meta = { requestNumber: r.requestNumber, material: rule.material, unit: rule.unit, verifiedQuantity: r.verifiedQuantityMilli / 1000, creditsPerUnit: rule.creditsPerUnitX100 / 100, credits: calc.credits, ruleId: rule.id };
+    const meta = { requestNumber: r.requestNumber, material: rule.material, unit: rule.unit, verifiedQuantity: r.verifiedQuantityMilli / 1000, creditsPerUnit: rule.creditsPerUnitX100 / 100, credits: calc.credits, payoutMinor, ruleId: rule.id };
     await recordEvent({ eventType: "recycling.approved", actorId: adminId, entityType: "RecyclingRequest", entityId: r.id, metadata: meta }, tx);
     await recordEvent({ eventType: "eco_credits.awarded", actorId: adminId, entityType: "User", entityId: r.userId, metadata: meta }, tx);
     return updated;
   });
   await notifyCustomer(after);
   return adminGet(after.id);
+}
+
+const payoutSchema = z.object({ reference: z.string().trim().min(3, "Enter the UPI / bank / cash reference").max(120) }).strict();
+
+/** Record that the cash for an approved pickup was paid. Money moves outside the app; this is the record. */
+export async function adminMarkPayoutPaid(adminId, id, body) {
+  const v = payoutSchema.parse(body ?? {});
+  const r = await findAdmin(prisma, id);
+  if (!r) throw notFound("Recycling request not found");
+  if (r.status !== "APPROVED" || r.payoutStatus !== "DUE") throw conflict("Only an approved request with a payout due can be marked paid", "PAYOUT_NOT_DUE");
+  const { count } = await prisma.recyclingRequest.updateMany({ where: { id: r.id, payoutStatus: "DUE" }, data: { payoutStatus: "PAID", payoutPaidAt: new Date(), payoutReference: v.reference } });
+  if (!count) throw conflict("This payout was just updated", "PAYOUT_NOT_DUE");
+  await recordEvent({ eventType: "recycling.payout_paid", actorId: adminId, entityType: "RecyclingRequest", entityId: r.id, metadata: { requestNumber: r.requestNumber, amountMinor: r.payoutAmountMinor, reference: v.reference } });
+  return adminGet(r.id);
 }
 
 export async function adminReject(adminId, id, { reason } = {}) {

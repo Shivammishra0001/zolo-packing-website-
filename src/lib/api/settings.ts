@@ -66,7 +66,7 @@ export interface NotificationSettings {
     fromEmail: string; fromName: string; replyTo: string; configured: boolean; source: "database" | "environment" | "none";
   };
   whatsapp: {
-    provider: string; phoneNumberId: string; accessTokenSet: boolean; businessNumber: string;
+    provider: string; activeProvider: string; phoneNumberId: string; accessTokenSet: boolean; businessNumber: string;
     configured: boolean; source: "database" | "environment" | "none";
   };
   sms: { configured: boolean; provider: string };
@@ -76,9 +76,11 @@ export interface NotificationSettings {
 export interface DeliveryResult { status: "SENT" | "FAILED" | "SKIPPED"; error?: string | null; providerMessageId?: string | null; deliveryId?: string | null }
 
 export interface DeliveryRow {
-  id: string; channel: string; provider: string; recipient: string; messageType: string; subject: string | null;
+  id: string; channel: string; provider: string; recipient: string; messageType: string; subject: string | null; body?: string | null;
   status: string; error: string | null; providerMessageId: string | null; sentAt: string | null; failedAt: string | null;
   createdAt: string; entityType: string | null; entityId: string | null;
+  /** Set for WhatsApp template messages only. */
+  templateName?: string | null; language?: string | null; attempts?: number; deliveredAt?: string | null; readAt?: string | null;
   customer: { id: string; email: string; name: string } | null;
 }
 
@@ -89,12 +91,14 @@ export const notificationSettingsApi = {
   updateEmail: (input: { host: string; port: number; secure: boolean; user: string; password?: string; clearPassword?: boolean; fromEmail: string; fromName?: string; replyTo?: string; emailEnabled?: boolean }) =>
     request<Omit<NotificationSettings, "events" | "effectiveMatrix">>("/admin/settings/notifications/email", { method: "PUT", body: input }),
   testEmail: (to: string) => request<DeliveryResult>("/admin/settings/notifications/email/test", { method: "POST", body: { to } }),
-  updateWhatsApp: (input: { provider: "meta" | ""; phoneNumberId?: string; accessToken?: string; clearAccessToken?: boolean; businessNumber?: string; whatsappEnabled?: boolean }) =>
+  updateWhatsApp: (input: { provider: "meta" | "kapso" | ""; phoneNumberId?: string; accessToken?: string; clearAccessToken?: boolean; businessNumber?: string; whatsappEnabled?: boolean }) =>
     request<Omit<NotificationSettings, "events" | "effectiveMatrix">>("/admin/settings/notifications/whatsapp", { method: "PUT", body: input }),
   testWhatsApp: (to: string) => request<DeliveryResult>("/admin/settings/notifications/whatsapp/test", { method: "POST", body: { to } }),
-  deliveries: (params: { channel?: string; status?: string; take?: number; skip?: number } = {}) => {
+  /** `template`: a template name, or "any" for every template message. */
+  deliveries: (params: { channel?: string; status?: string; template?: string; take?: number; skip?: number } = {}) => {
     const qs = new URLSearchParams();
     if (params.channel) qs.set("channel", params.channel);
+    if (params.template) qs.set("template", params.template);
     if (params.status) qs.set("status", params.status);
     if (params.take) qs.set("take", String(params.take));
     if (params.skip) qs.set("skip", String(params.skip));

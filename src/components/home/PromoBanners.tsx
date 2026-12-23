@@ -4,6 +4,7 @@ import { PHOTOS } from "../marketplace/photos";
 import { Cover } from "../marketplace/shared";
 import { DESIGN_BANNER, MARKETPLACE_BANNER } from "./home-content";
 import { HomePicture } from "./HomePicture";
+import { SlotMedia } from "../banners/BannerView";
 
 const BENEFIT_ICONS: Record<string, LucideIcon> = { sell: Store, resources: BookOpen, fund: HandCoins };
 const STEP_ICONS: LucideIcon[] = [Ruler, Upload, Box];
@@ -37,10 +38,19 @@ export function MarketplaceBanner() {
             </Link>
           </div>
           <figure className="relative m-0 min-h-[220px] sm:min-h-[280px]">
-            <Cover photo={PHOTOS.candleMaker} sizes="(min-width: 1024px) 620px, 100vw" />
-            <figcaption className="absolute inset-x-0 bottom-0 bg-zolo-ink/70 px-3 py-1.5 text-[11px] text-white">
-              Licensed photograph — not a Marketplace seller.
-            </figcaption>
+            {/* Admin → Banners → "Marketplace banner" replaces this image; the copy stays. */}
+            <SlotMedia
+              placement="marketplace"
+              sizes="(min-width: 1024px) 620px, 100vw"
+              fallback={
+                <>
+                  <Cover photo={PHOTOS.candleMaker} sizes="(min-width: 1024px) 620px, 100vw" />
+                  <figcaption className="absolute inset-x-0 bottom-0 bg-zolo-ink/70 px-3 py-1.5 text-[11px] text-white">
+                    Licensed photograph — not a Marketplace seller.
+                  </figcaption>
+                </>
+              }
+            />
           </figure>
         </div>
       </div>
@@ -56,7 +66,7 @@ export function MarketplaceBanner() {
 export function DesignBanner() {
   const d = DESIGN_BANNER;
   return (
-    <section aria-labelledby="home-3d-title" className="bg-white pb-8 lg:pb-10">
+    <section id="design-3d" aria-labelledby="home-3d-title" className="scroll-mt-24 bg-white pb-8 lg:pb-10">
       <div className="shell">
         <div className="grid items-center gap-6 overflow-hidden rounded-lg bg-zolo-navy px-5 py-7 sm:px-8 lg:grid-cols-[1.1fr_1fr] lg:gap-10 lg:px-10 lg:py-10">
           <div>
@@ -79,8 +89,12 @@ export function DesignBanner() {
               {d.cta.label} <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>
-          <div className="overflow-hidden rounded-md">
-            <HomePicture image={d.image} sizes="(min-width: 1024px) 560px, 90vw" className="block aspect-[16/9] h-auto w-full object-cover lg:aspect-[16/10]" />
+          <div className="relative aspect-[16/9] overflow-hidden rounded-md lg:aspect-[16/10]">
+            <SlotMedia
+              placement="design_3d"
+              sizes="(min-width: 1024px) 560px, 90vw"
+              fallback={<HomePicture image={d.image} sizes="(min-width: 1024px) 560px, 90vw" className="absolute inset-0 h-full w-full object-cover" />}
+            />
           </div>
         </div>
       </div>

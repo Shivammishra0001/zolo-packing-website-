@@ -628,6 +628,10 @@ function Shell() {
   if (loc.pathname.startsWith("/sales")) {
     return <SalesRoutes />;
   }
+  // Waste collection partners: same mobile-first pattern, own role guard.
+  if (loc.pathname.startsWith("/collector")) {
+    return <CollectorRoutes />;
+  }
   // The buyer self-service dashboard ships its own layout too. Guarded: an
   // unauthenticated visitor previously reached /account/* directly (orders,
   // addresses, invoices) and only saw empty data because the APIs 401'"'"'d.
@@ -708,6 +712,8 @@ function AnimatedRoutes() {
               </BuyerGuard>
             }
           />
+          {/* Secure payment link (from a payment request). Token-only, no sign-in. */}
+          <Route path="/pay/:token" element={<PayPage />} />
           {/* Legacy storefront routes now consolidated into the buyer portal (/account/*). */}
           <Route path="/order-tracking" element={<Navigate to="/account/orders" replace />} />
           <Route path="/dashboard" element={<Navigate to="/account/dashboard" replace />} />
@@ -729,6 +735,7 @@ import RfqPage from "./pages/RfqPage";
 import Contact from "./pages/Contact";
 import AdminRoutes from "./admin/AdminRoutes";
 import SalesRoutes from "./sales/SalesRoutes";
+import CollectorRoutes from "./collector/CollectorRoutes";
 import BuyerRoutes from "./buyer/BuyerRoutes";
 import SellerRoutes from "./seller/SellerRoutes";
 import { AdminGuard, BuyerGuard } from "./components/auth/RoleGuards";
@@ -737,6 +744,7 @@ import CheckoutAddress from "./pages/checkout/CheckoutAddress";
 import CheckoutReview from "./pages/checkout/CheckoutReview";
 import CheckoutPayment from "./pages/checkout/CheckoutPayment";
 import CheckoutSuccess from "./pages/checkout/CheckoutSuccess";
+import PayPage from "./pages/PayPage";
 
 export { TopBar, Navbar, Footer };
 export type { Product };

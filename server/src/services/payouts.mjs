@@ -10,6 +10,7 @@
 import { prisma } from "../lib/prisma.mjs";
 import { badRequest, conflict, notFound } from "../lib/http.mjs";
 import { recordEvent, notify } from "./events.mjs";
+import { queueSellerTemplate } from "./whatsapp-notify/queue.mjs";
 
 /** GST on the platform's commission (not on the goods). 18% in India. */
 export const COMMISSION_TAX_BPS = 1800;
@@ -178,7 +179,7 @@ export async function markPaid(adminId, payoutId, { utr, paidAt }) {
   if (!payout) return null;
   if (payout.status === "PAID") throw conflict("This payout is already paid", "ALREADY_PAID");
 
-  return prisma.$transaction(async (tx) => {
+  const paid = await prisma.$transaction(async (tx) => {
     const updated = await tx.payout.update({
       where: { id: payoutId },
       data: { status: "PAID", utr: reference, paidAt: paidAt ? new Date(paidAt) : new Date() },
@@ -220,6 +221,8 @@ export async function markPaid(adminId, payoutId, { utr, paidAt }) {
     }
     return updated;
   });
+  await queueSellerTemplate({ key: "payout_processed", supplierProfileId: payout.supplierId, entityType: "Payout", entityId: payoutId });
+  return paid;
 }
 
 export async function updatePayoutStatus(adminId, payoutId, status) {

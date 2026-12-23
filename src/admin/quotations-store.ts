@@ -41,6 +41,7 @@ export function toAdminRow(r: ApiRfq): Rfq {
   const label = first ? first.productName : "—";
   return {
     id: r.rfqNumber,
+    source: r.source ?? "web",
     customerId: r.customer?.id ?? "",
     customerName: r.customer?.name ?? r.customer?.email ?? "Unknown",
     // The API does not classify segment yet; default rather than invent one.

@@ -290,6 +290,7 @@ export async function sellerSubmitQuote(supplierId, userId, rfqId, input) {
     const total = `₹${(created.grandTotalMinor / 100).toLocaleString("en-IN")}`;
     await dispatch({
       event: created.version > 1 ? "QUOTATION_UPDATED" : "QUOTATION_CREATED", userId: created.userId, skipInApp: true,
+      whatsappTemplate: { key: "quotation_ready", entityType: "Quotation", entityId: created.id },
       title: `${created.version > 1 ? "Revised quotation" : "New quotation"} ${created.quotationNumber} — ${total}`,
       body: `A supplier sent quotation ${created.quotationNumber}${created.version > 1 ? ` (v${created.version})` : ""} for your request.\nTotal: ${total}${created.leadTimeDays ? `\nLead time: ${created.leadTimeDays} days` : ""}\n\nCompare and respond under My Quotes.`,
       entityType: "Quotation", entityId: created.id,

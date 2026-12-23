@@ -4,7 +4,7 @@
 // so an empty marketing calendar leaves every page exactly as it was.
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { marketingApi, type CampaignPlacement, type PublicCampaign } from "@/lib/api/marketing";
-import { AnnouncementView, CampaignBannerView, CampaignPopupView, CampaignStripView, PromotionCardView } from "./CampaignViews";
+import { AnnouncementView, CampaignPopupView, CampaignStripView, PromotionCardView } from "./CampaignViews";
 import { browserPopupStores, canShowPopup, markPopupShown } from "./popup-frequency";
 
 // ---------- one shared, short-lived cache for every placement ----------
@@ -51,17 +51,8 @@ export function AnnouncementCampaign({ fallback = null }: { fallback?: ReactNode
   return top ? <AnnouncementView campaign={top} /> : <>{fallback}</>;
 }
 
-// ---------- Homepage banner + promotional cards ----------
-
-export function HomepageCampaignBanner() {
-  const [top] = useActiveCampaigns("homepage_hero");
-  if (!top) return null;
-  return (
-    <section className="bg-white pt-6 sm:pt-8" aria-label="Featured promotion">
-      <div className="shell"><CampaignBannerView campaign={top} /></div>
-    </section>
-  );
-}
+// ---------- Homepage promotional cards ----------
+// (Homepage hero slides are Website → Banners now: see components/banners.)
 
 export function PromotionCards({ max = 3 }: { max?: number }) {
   const cards = useActiveCampaigns("homepage_promo_card").slice(0, max);

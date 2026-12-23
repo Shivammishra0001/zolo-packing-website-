@@ -363,7 +363,7 @@ function NotificationsTab() {
         <div className="grid gap-3 sm:grid-cols-2">
           <ChannelRow label="In-app notifications" hint="Bell + dashboard alerts" checked={channels.inAppEnabled} onChange={(v) => setChannels({ ...channels, inAppEnabled: v })} status="ready" />
           <ChannelRow label="Email" hint={data.email.configured ? `via ${data.email.host || "SMTP"} (${data.email.source})` : "SMTP not configured — see the Email tab"} checked={channels.emailEnabled} onChange={(v) => setChannels({ ...channels, emailEnabled: v })} status={data.email.configured ? "ready" : "missing"} />
-          <ChannelRow label="WhatsApp" hint={data.whatsapp.configured ? `Meta Cloud API (${data.whatsapp.source})` : "Provider not configured — see the WhatsApp tab"} checked={channels.whatsappEnabled} onChange={(v) => setChannels({ ...channels, whatsappEnabled: v })} status={data.whatsapp.configured ? "ready" : "missing"} />
+          <ChannelRow label="WhatsApp" hint={data.whatsapp.configured ? `${WHATSAPP_PROVIDER_LABEL[asWhatsAppProvider(data.whatsapp.activeProvider)] ?? "WhatsApp"} (${data.whatsapp.source})` : "Provider not configured — see the WhatsApp tab"} checked={channels.whatsappEnabled} onChange={(v) => setChannels({ ...channels, whatsappEnabled: v })} status={data.whatsapp.configured ? "ready" : "missing"} />
           <ChannelRow label="SMS" hint="No SMS provider is integrated; enabling records deliveries as skipped" checked={channels.smsEnabled} onChange={(v) => setChannels({ ...channels, smsEnabled: v })} status="missing" />
         </div>
       </Panel>
@@ -561,17 +561,21 @@ function EmailTab() {
 // ---------------------------------------------------------------------------
 // WhatsApp
 // ---------------------------------------------------------------------------
+type WhatsAppProvider = "meta" | "kapso" | "";
+const WHATSAPP_PROVIDER_LABEL: Record<WhatsAppProvider, string> = { meta: "Meta WhatsApp Cloud API", kapso: "Kapso (WhatsApp Cloud API)", "": "Off" };
+const asWhatsAppProvider = (v: string | undefined): WhatsAppProvider => (v === "meta" || v === "kapso" ? v : "");
+
 function WhatsAppTab() {
   const toast = useToast();
   const { data, error, load, setData } = useNotificationSettings();
-  const [form, setForm] = useState({ provider: "" as "meta" | "", phoneNumberId: "", accessToken: "", businessNumber: "" });
+  const [form, setForm] = useState({ provider: "" as WhatsAppProvider, phoneNumberId: "", accessToken: "", businessNumber: "" });
   const [clearToken, setClearToken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testTo, setTestTo] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ status: string; error?: string | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const baseline = useMemo(() => data ? { provider: (data.whatsapp.provider === "meta" ? "meta" : "") as "meta" | "", phoneNumberId: data.whatsapp.phoneNumberId, accessToken: "", businessNumber: data.whatsapp.businessNumber } : null, [data]);
+  const baseline = useMemo(() => data ? { provider: asWhatsAppProvider(data.whatsapp.provider), phoneNumberId: data.whatsapp.phoneNumberId, accessToken: "", businessNumber: data.whatsapp.businessNumber } : null, [data]);
   useEffect(() => { if (baseline) { setForm(baseline); setClearToken(false); } }, [baseline]);
   const dirty = Boolean(baseline && (JSON.stringify(form) !== JSON.stringify(baseline) || clearToken));
   useUnsavedGuard(dirty);
@@ -580,7 +584,7 @@ function WhatsAppTab() {
   if (!data) return <Panel><div className="p-6 text-center text-sm erp-text-muted">Loading…</div></Panel>;
 
   const save = async () => {
-    if (form.provider === "meta" && !form.phoneNumberId.trim()) { setErr("Phone number ID is required for the Meta Cloud API."); return; }
+    if (form.provider && !form.phoneNumberId.trim()) { setErr(`Phone number ID is required for ${WHATSAPP_PROVIDER_LABEL[form.provider]}.`); return; }
     setBusy(true); setErr(null);
     try {
       const r = await notificationSettingsApi.updateWhatsApp({
@@ -602,10 +606,10 @@ function WhatsAppTab() {
     <div className="space-y-4">
       <Panel title={<span className="flex items-center gap-2">WhatsApp provider <Badge tone={data.whatsapp.configured ? "success" : "warning"}>{data.whatsapp.configured ? `Configured (${data.whatsapp.source})` : "Not configured"}</Badge></span>}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Provider"><Select value={form.provider} onChange={(v) => setForm((f) => ({ ...f, provider: v as "meta" | "" }))} className="w-full"><option value="">— Off —</option><option value="meta">Meta WhatsApp Cloud API</option></Select></Field>
+          <Field label="Provider"><Select value={form.provider} onChange={(v) => setForm((f) => ({ ...f, provider: asWhatsAppProvider(v) }))} className="w-full"><option value="">— Off —</option><option value="meta">{WHATSAPP_PROVIDER_LABEL.meta}</option><option value="kapso">{WHATSAPP_PROVIDER_LABEL.kapso}</option></Select></Field>
           <Field label="Business number" hint="Owner number for new-RFQ alerts; digits with country code"><input className="erp-input w-full" value={form.businessNumber} onChange={(e) => setForm((f) => ({ ...f, businessNumber: e.target.value }))} placeholder="919876543210" /></Field>
-          <Field label="Phone number ID" hint="From Meta Business → WhatsApp → API setup"><input className="erp-input w-full font-mono" value={form.phoneNumberId} onChange={(e) => setForm((f) => ({ ...f, phoneNumberId: e.target.value }))} autoComplete="off" /></Field>
-          <Field label="Access token" hint={data.whatsapp.accessTokenSet ? (clearToken ? "Will be removed on save" : "A token is stored — leave blank to keep it") : "Stored encrypted; never shown again"}>
+          <Field label="Phone number ID" hint={form.provider === "kapso" ? "From Kapso → WhatsApp → Phone numbers" : "From Meta Business → WhatsApp → API setup"}><input className="erp-input w-full font-mono" value={form.phoneNumberId} onChange={(e) => setForm((f) => ({ ...f, phoneNumberId: e.target.value }))} autoComplete="off" /></Field>
+          <Field label={form.provider === "kapso" ? "Kapso API key" : "Access token"} hint={data.whatsapp.accessTokenSet ? (clearToken ? "Will be removed on save" : "A token is stored — leave blank to keep it") : "Stored encrypted; never shown again"}>
             <div className="flex gap-2">
               <input className="erp-input w-full" type="password" value={form.accessToken} onChange={(e) => { setForm((f) => ({ ...f, accessToken: e.target.value })); setClearToken(false); }} placeholder={data.whatsapp.accessTokenSet ? "••••••••" : ""} autoComplete="new-password" />
               {data.whatsapp.accessTokenSet && <Button variant="ghost" size="sm" onClick={() => { setClearToken((v) => !v); setForm((f) => ({ ...f, accessToken: "" })); }}>{clearToken ? "Keep" : "Clear"}</Button>}

@@ -99,6 +99,8 @@ export interface PlaceOrderInput {
   paymentMethod?: CheckoutPaymentMethod;
   notes?: string | null;
   idempotencyKey?: string | null;
+  /** Checkout choice for WhatsApp order updates (recorded as consent). */
+  whatsappUpdates?: boolean;
 }
 
 export interface InvoiceView { invoiceNumber: string; issuedAt: string; status: string; order: Order }

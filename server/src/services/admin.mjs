@@ -3,6 +3,7 @@
 import { prisma } from "../lib/prisma.mjs";
 import { badRequest, conflict, notFound } from "../lib/http.mjs";
 import { recordEvent, notify } from "./events.mjs";
+import { queueSellerTemplate } from "./whatsapp-notify/queue.mjs";
 
 const listSelect = {
   id: true, displayName: true, legalName: true, businessType: true,
@@ -79,12 +80,15 @@ async function transition(id, { allowedFrom, toStatus, event, reason, notifType,
 export const startReview = (id, admin) =>
   transition(id, { allowedFrom: ["SUBMITTED"], toStatus: "UNDER_REVIEW", event: "seller.onboarding.review_started", verificationStatus: "PENDING" }, admin);
 
-export const approve = (id, admin) =>
-  transition(id, {
+export const approve = async (id, admin) => {
+  const approved = await transition(id, {
     allowedFrom: ["SUBMITTED", "UNDER_REVIEW"], toStatus: "APPROVED", event: "seller.approved",
     verificationStatus: "VERIFIED", extraData: { approvedAt: new Date(), rejectedAt: null, rejectionReason: null },
     notifType: "seller.approved", notifTitle: "Application approved 🎉", notifBody: "Your seller account is now active. Your dashboard is unlocked.",
   }, admin);
+  await queueSellerTemplate({ key: "seller_approved", supplierProfileId: id, entityType: "SupplierProfile", entityId: id });
+  return approved;
+};
 
 export const reject = (id, reason, admin) =>
   transition(id, {

@@ -7,6 +7,11 @@ import { describe as storageBackend } from "./src/lib/object-storage.mjs";
 import { restoreSeedImages } from "./src/lib/restore-seed-images.mjs";
 import { initChatGateway } from "./src/realtime/chat-gateway.mjs";
 import { ensureAdmin } from "./src/lib/ensure-admin.mjs";
+import { warmUpIfEnabled } from "./src/services/whatsapp-bot.mjs";
+import { startNotificationWorker } from "./src/services/whatsapp-notify/queue.mjs";
+import { startWasteWorker } from "./src/services/waste-pickup/analysis.mjs";
+import { startBannerMediaWorker } from "./src/services/banner-media.mjs";
+import { startOfferSweep } from "./src/services/waste-pickup/collectors.mjs";
 
 const app = createApp();
 
@@ -55,6 +60,15 @@ server.on("listening", () => {
   } catch (e) {
     console.warn(`  Images:   restore skipped (${e.message.split("\n")[0]})\n`);
   }
+  // WhatsApp assistant: load the model + catalogue embeddings in the
+  // background (only when the assistant is enabled in Admin).
+  warmUpIfEnabled();
+  // WhatsApp template queue: sends jobs (and ones left over by a restart).
+  startNotificationWorker();
+  startWasteWorker();
+  // Banner media: resizes images / transcodes video uploaded in Admin → Banners.
+  startBannerMediaWorker();
+  startOfferSweep();
 });
 
 // A port clash must fail loudly. Silently drifting to another port is what

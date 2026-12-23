@@ -10,6 +10,7 @@ import {
 import { env } from "../lib/env.mjs";
 import { badRequest, conflict, unauthorized } from "../lib/http.mjs";
 import { recordEvent, notifyRoles } from "./events.mjs";
+import { consentFields } from "./whatsapp-notify/consent.mjs";
 
 const slugify = (s) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 48) || "org";
@@ -82,7 +83,7 @@ const publicUser = (u) => ({
  * scaffold — Organization(kind=supplier) + OrganizationMember(owner) +
  * SupplierProfile(DRAFT) — atomically, so onboarding can start immediately.
  */
-export async function register({ email, password, firstName, lastName, phone, accountType, companyName }, meta) {
+export async function register({ email, password, firstName, lastName, phone, accountType, companyName, whatsappUpdates }, meta) {
   const normPhone = phone ? normalizePhone(phone) : null;
 
   // Email is OPTIONAL when a phone number is given. A supplier signing up on
@@ -118,6 +119,10 @@ export async function register({ email, password, firstName, lastName, phone, ac
         // Buyers keep their business name on the profile (sellers get an
         // Organization below instead). Previously this was silently dropped.
         company: accountType !== "seller" && companyName ? String(companyName).trim() || null : null,
+        // WhatsApp choice made on the sign-up form (only meaningful with a phone).
+        ...(normPhone && typeof whatsappUpdates === "boolean"
+          ? { preferences: { whatsapp: whatsappUpdates }, ...consentFields({ whatsapp: whatsappUpdates }, "registration") }
+          : {}),
       },
     });
 
@@ -302,6 +307,9 @@ export async function updateProfile(
   if (preferences !== undefined) {
     const current = user.preferences && typeof user.preferences === "object" ? user.preferences : {};
     data.preferences = { ...current, ...preferences };
+    // Record when/where messaging consent changed (only for keys that changed).
+    const changed = Object.fromEntries(["whatsapp", "promotions"].filter((k) => k in preferences && preferences[k] !== current[k]).map((k) => [k, preferences[k]]));
+    Object.assign(data, consentFields(changed, "settings"));
   }
 
   if (email !== undefined) {

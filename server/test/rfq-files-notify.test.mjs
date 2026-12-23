@@ -39,6 +39,18 @@ async function makeDraftRfq(token) {
 const upload = (token, rfqId, { fileName = "requirements.xlsx", mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes = XLSX_BYTES } = {}) =>
   api(`/rfqs/${rfqId}/files`, { method: "POST", token, body: { fileName, mime, dataBase64: bytes.toString("base64") } });
 
+
+/** One owner alert and one customer acknowledgement, both honestly SKIPPED. */
+async function assertRfqWhatsAppSkipped(rfqId) {
+  const deliveries = await prisma.notificationDelivery.findMany({ where: { entityType: "Rfq", entityId: rfqId, channel: "whatsapp" } });
+  const ownerAlerts = deliveries.filter((d) => d.templateName === null);
+  const acknowledgements = deliveries.filter((d) => d.templateName === "zolo_enquiry_received");
+  assert.equal(ownerAlerts.length, 1, "exactly one owner alert");
+  assert.equal(acknowledgements.length, 1, "exactly one customer acknowledgement");
+  assert.equal(deliveries.length, 2);
+  assert.ok(deliveries.every((d) => d.status === "SKIPPED"));
+}
+
 test("one RFQ holds many products; a requirement sheet attaches and downloads", async () => {
   const buyer = await registerBuyer();
   const rfq = await makeDraftRfq(buyer.token);
@@ -133,12 +145,11 @@ test("draft -> submit: files-first flow notifies admin and records an honest del
   assert.ok(Array.isArray(detail.body.data.activity));
   assert.ok(detail.body.data.activity.some((a) => a.eventType === "rfq.created"));
 
-  // WhatsApp is unconfigured in tests: delivery row exists and is SKIPPED —
-  // the RFQ succeeded anyway, and nothing pretended to send.
-  const deliveries = await prisma.notificationDelivery.findMany({ where: { entityType: "Rfq", entityId: rfq.id, channel: "whatsapp" } });
-  assert.equal(deliveries.length, 1);
-  assert.equal(deliveries[0].status, "SKIPPED");
-  assert.equal(deliveries[0].channel, "whatsapp");
+  // WhatsApp is unconfigured in tests: each delivery row exists and is
+  // SKIPPED — the RFQ succeeded anyway, and nothing pretended to send.
+  // Two recipients: the owner alert (free text, no template) and the
+  // customer's zolo_enquiry_received acknowledgement.
+  await assertRfqWhatsAppSkipped(rfq.id);
   void before;
 });
 
@@ -158,7 +169,8 @@ test("a seller's quote reaches the buyer with the seller's identity attached", a
   await api(`/rfqs/${rfq.id}/submit`, { method: "POST", token: buyer.token });
   await prisma.rfqMatch.create({ data: { rfqId: rfq.id, supplierId: seller.supplierId } });
 
-  const itemId = rfq.items[0].id;
+  // Items come back in no fixed order, so the total is checked against this item's own quantity.
+  const [{ id: itemId, quantity }] = rfq.items;
   const quote = await api(`/sellers/rfqs/${rfq.id}/quote`, { method: "POST", token: seller.token, body: {
     items: [{ rfqItemId: itemId, unitPriceMinor: 1250 }],
     shippingMinor: 5000,
@@ -175,7 +187,7 @@ test("a seller's quote reaches the buyer with the seller's identity attached", a
   assert.equal(q.seller.id, seller.supplierId);
   assert.ok("verificationStatus" in q.seller);
   // Totals were computed server-side from unit price x quantity + shipping.
-  assert.equal(q.grandTotalMinor, 5000 * 1250 + 5000);
+  assert.equal(q.grandTotalMinor, quantity * 1250 + 5000);
   // The buyer's list also exposes how many sellers were matched.
   assert.equal(mine.body.data.matchCount, 1);
 });
@@ -190,7 +202,5 @@ test("the classic single-call create (submit:true) also records a delivery", asy
   assert.equal(res.status, 201);
   assert.equal(res.body.data.status, "SUBMITTED");
 
-  const deliveries = await prisma.notificationDelivery.findMany({ where: { entityType: "Rfq", entityId: res.body.data.id, channel: "whatsapp" } });
-  assert.equal(deliveries.length, 1);
-  assert.equal(deliveries[0].status, "SKIPPED");
+  await assertRfqWhatsAppSkipped(res.body.data.id);
 });

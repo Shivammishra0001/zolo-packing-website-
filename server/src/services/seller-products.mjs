@@ -21,6 +21,7 @@ import { prisma } from "../lib/prisma.mjs";
 import { badRequest, forbidden, notFound } from "../lib/http.mjs";
 import { createProduct, updateProduct } from "./product-write.mjs";
 import { recordEvent } from "./events.mjs";
+import { queueSellerTemplate } from "./whatsapp-notify/queue.mjs";
 
 /** Fields a supplier may never set, whatever the request body says. */
 const FORBIDDEN_FIELDS = [
@@ -248,6 +249,7 @@ export async function approveListing(adminId, productId, { commissionBps } = {})
     entityId: productId,
     metadata: { sku: row.sku, supplierProfileId: row.supplierProfileId, commissionBps: data.commissionBps ?? row.commissionBps },
   });
+  await queueSellerTemplate({ key: "listing_approved", supplierProfileId: row.supplierProfileId, entityType: "Product", entityId: productId });
   return product;
 }
 

@@ -77,7 +77,7 @@ export function joinMultiValue(values) {
   return clean.length ? clean.join(MULTI_VALUE_JOINER) : null;
 }
 
-const UNIT_ALIASES = { inch: "in", inches: "in", in: "in", '"': "in", cm: "cm", centimeter: "cm", mm: "mm", millimeter: "mm" };
+export const UNIT_ALIASES = { inch: "in", inches: "in", in: "in", '"': "in", cm: "cm", centimeter: "cm", mm: "mm", millimeter: "mm" };
 
 /**
  * Parse a Size cell.

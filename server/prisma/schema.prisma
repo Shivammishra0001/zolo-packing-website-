@@ -36,37 +36,45 @@ enum UserRole {
   verification_admin
   finance_admin
   operations_admin
+  // Waste collection partner: sees and completes only the pickups assigned to them.
+  collection_partner
 }
 
 model User {
-  id             String    @id @default(cuid())
-  email          String    @unique
+  id                     String    @id @default(cuid())
+  email                  String    @unique
   // Stored normalized (digits only, last 10). Unique+sparse so it can be used
   // as a login identifier; null phones don't collide.
-  phone          String?   @unique
-  passwordHash   String
-  firstName      String
-  lastName       String?
-  role           UserRole  @default(buyer)
-  isActive       Boolean   @default(true)
-  lastLoginAt    DateTime?
+  phone                  String?   @unique
+  passwordHash           String
+  firstName              String
+  lastName               String?
+  role                   UserRole  @default(buyer)
+  isActive               Boolean   @default(true)
+  lastLoginAt            DateTime?
   // ---- Customer profile (User is the single source of truth; the legacy
   // `Customer` table is unused). All optional so existing rows are untouched.
-  avatarUrl      String? // public upload URL of the profile photo (null = default avatar)
-  alternatePhone String?
-  company        String? // business / company name
-  businessType   String?
-  gstin          String?
-  pan            String?
-  website        String?
-  industry       String?
-  dateOfBirth    DateTime? @db.Date
-  gender         String? // male | female | other | prefer_not_to_say (validated in the API)
+  avatarUrl              String? // public upload URL of the profile photo (null = default avatar)
+  alternatePhone         String?
+  company                String? // business / company name
+  businessType           String?
+  gstin                  String?
+  pan                    String?
+  website                String?
+  industry               String?
+  dateOfBirth            DateTime? @db.Date
+  gender                 String? // male | female | other | prefer_not_to_say (validated in the API)
   // Notification / communication opt-ins, e.g. { orderUpdates, rfqUpdates,
   // marketingEmail, whatsapp, sms }. Absent keys mean "default (on)".
-  preferences    Json      @default("{}")
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  preferences            Json      @default("{}")
+  // Messaging consent record (preferences.whatsapp / .promotions stay the
+  // switches; these say when and where the customer chose).
+  whatsappConsentAt      DateTime?
+  whatsappConsentSource  String? // "registration" | "checkout" | "settings" | "whatsapp_stop"
+  marketingConsentAt     DateTime?
+  marketingConsentSource String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   memberships                 OrganizationMember[]
   sessions                    Session[]
@@ -92,12 +100,15 @@ model User {
   paymentRequests             PaymentRequest[]          @relation("PaymentRequestCustomer")
   createdPaymentRequests      PaymentRequest[]          @relation("PaymentRequestCreator")
   notificationDeliveries      NotificationDelivery[]
+  whatsappConversations       WhatsAppConversation[]
   sentMessages                Message[]                 @relation("MessageSender")
   savedRequirements           SavedRequirement[]
   rfqFiles                    RfqFile[]                 @relation("RfqFileUploader")
   returnRequests              ReturnRequest[]
   ecoCreditTransactions       EcoCreditTransaction[]
   recyclingRequests           RecyclingRequest[]
+  collectorProfile            CollectorProfile?
+  wasteQuotes                 WasteQuote[]
   assignedCoupons             Coupon[]                  @relation("AssignedCoupons")
   catalogImports              CatalogImport[]           @relation("CatalogImporter")
   createdOrders               Order[]                   @relation("OrderCreatedBy")
@@ -562,10 +573,45 @@ model NotificationDelivery {
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
+  // WhatsApp template queue. A row with templateName is a job: the worker
+  // sends PENDING rows whose nextAttemptAt has passed. dedupeKey makes one
+  // business event produce at most one message.
+  templateName  String?
+  language      String?
+  payload       Json? // resolved template values, from verified records
+  dedupeKey     String?   @unique
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  deliveredAt   DateTime?
+
   @@index([entityType, entityId])
   @@index([status])
   @@index([userId, createdAt])
   @@index([channel, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([providerMessageId])
+}
+
+// Meta review state of each template version, synced from Kapso, plus the
+// admin's on/off switch. A template is only ever sent when it is APPROVED
+// here AND enabled.
+model WhatsAppTemplate {
+  id             String    @id @default(cuid())
+  name           String
+  language       String
+  category       String
+  metaId         String?   @unique
+  status         String // PENDING | APPROVED | REJECTED | PAUSED | DISABLED | NOT_SUBMITTED
+  rejectedReason String?
+  qualityScore   String?
+  enabled        Boolean   @default(false)
+  updatedById    String?
+  syncedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([name, language])
+  @@index([status])
 }
 
 model Notification {
@@ -791,6 +837,7 @@ model Category {
   subProducts Product[]        @relation("ProductSubcategory")
   coupons     CouponCategory[]
   campaigns   Campaign[]
+  banners     Banner[]
 
   @@index([parentId, sortOrder])
   @@index([isActive])
@@ -1642,7 +1689,13 @@ model Rfq {
   messages   Message[]
   files      RfqFile[]
 
+  // Where the request came from: "web" (storefront) or "whatsapp" (assistant lead).
+  source    String  @default("web")
+  // Dedupe key for automated sources (one RFQ per WhatsApp recommendation tap).
+  sourceRef String? @unique
+
   @@index([userId])
+  @@index([source])
   @@index([status])
   @@index([createdAt])
 }
@@ -2151,7 +2204,8 @@ model RecyclingRule {
   id                 String        @id @default(cuid())
   material           String // e.g. "Cardboard" — typed by the admin, not a fixed list
   unit               RecyclingUnit
-  creditsPerUnitX100 Int // credits x 100 per unit
+  creditsPerUnitX100 Int // credits x 100 per unit (0 = this rule pays money only)
+  payoutPerUnitMinor Int? // optional cash paid per unit, in paise (null = credits only)
   minQuantityMilli   Int? // smallest verified quantity that earns credits
   maxQuantityMilli   Int? // largest verified quantity accepted per request
   isActive           Boolean       @default(true)
@@ -2224,12 +2278,37 @@ model RecyclingRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  files   RecyclingFile[]
-  history RecyclingStatusHistory[]
+  // WhatsApp pickups. Estimates come from the AI photo analysis and the rule
+  // as it was at quote time; final money is calculated only from verified weight.
+  source                 String                @default("web") // web | whatsapp
+  wasteQuote             WasteQuote?
+  pickupLatitude         Float?
+  pickupLongitude        Float?
+  pickupLandmark         String?
+  pickupSlotWindowId     String?
+  pickupSlotWindow       PickupSlotWindow?     @relation(fields: [pickupSlotWindowId], references: [id], onDelete: SetNull)
+  pickupSlotEndsAt       DateTime?
+  estimatedMinGrams      Int?
+  estimatedMaxGrams      Int?
+  // SHA-256 of the 4-digit code the customer reads out to the collector.
+  pickupCodeHash         String?
+  collectedAt            DateTime?
+  collectedById          String?
+  customerConfirmedAt    DateTime?
+  rulePayoutPerUnitMinor Int?
+  payoutAmountMinor      Int? // frozen at approval from the verified weight
+  payoutStatus           RecyclingPayoutStatus @default(NOT_APPLICABLE)
+  payoutPaidAt           DateTime?
+  payoutReference        String?
+
+  files       RecyclingFile[]
+  history     RecyclingStatusHistory[]
+  assignments PickupAssignment[]
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([material])
+  @@index([pickupScheduledFor, pickupSlotWindowId])
 }
 
 // Customer photos. Private storage, streamed only through authorized routes.
@@ -2242,6 +2321,8 @@ model RecyclingFile {
   mimeType           String
   size               Int
   uploadedById       String
+  // CUSTOMER_PHOTO (sent before pickup) | COLLECTION_PROOF (taken by the collector)
+  kind               String           @default("CUSTOMER_PHOTO")
   createdAt          DateTime         @default(now())
 
   @@index([recyclingRequestId])
@@ -2777,4 +2858,530 @@ model MarketplaceProduct {
   updatedAt   DateTime            @updatedAt
 
   @@index([businessId, isActive, sortOrder])
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp assistant (Kapso). Inbound customer messages arrive by a signed
+// webhook; replies go out through the same provider settings as WhatsApp
+// notifications (NotificationSetting.whatsapp*, provider "kapso").
+//   * One conversation per customer number per business number.
+//   * Messages are deduplicated on the provider message id (wamid), so a
+//     webhook retry never stores or answers the same message twice.
+//   * Conversation history is append-only; nothing cascades.
+// ---------------------------------------------------------------------------
+
+/// Singleton ("default"): admin switches for the automatic assistant.
+model WhatsAppBotSetting {
+  id           String   @id @default("default")
+  /// Master switch for automatic replies. Off = messages are stored, nobody is auto-answered.
+  enabled      Boolean  @default(false)
+  /// Test mode: reply ONLY to the numbers in testNumbers (digits, with country code).
+  testMode     Boolean  @default(true)
+  testNumbers  String[] @default([])
+  /// Admin instructions for the assistant (used by the AI phase).
+  instructions String?
+  /// Admin-authorised sales rules (discount authority, negotiation limits). The
+  /// assistant may only state what this text states.
+  salesPolicy   String?
+  /// { categories: string[], keywords: string[] } — what always goes to a person.
+  escalation    Json?
+  /// WhatsAppAgentVersion.version these three fields were published from.
+  activeVersion Int?
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+/// Every published assistant configuration, kept for review and rollback.
+/// Publishing copies a version into WhatsAppBotSetting, which the bot reads.
+model WhatsAppAgentVersion {
+  id           String   @id @default(cuid())
+  version      Int      @unique
+  instructions String?
+  salesPolicy  String?
+  escalation   Json
+  note         String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+}
+
+/// Where a WhatsApp enquiry stands in the sales funnel. Moved forward by the
+/// backend from real events (requirement captured, card sent, RFQ created and
+/// quoted, order placed); FOLLOW_UP_REQUIRED and CLOSED_LOST are staff calls
+/// or come from the RFQ (rejected / expired).
+enum WhatsAppLeadStage {
+  NEW_INQUIRY
+  REQUIREMENT_IDENTIFIED
+  QUALIFIED_LEAD
+  PRODUCTS_RECOMMENDED
+  QUOTATION_REQUESTED
+  QUOTATION_SHARED
+  NEGOTIATION
+  ORDER_CONFIRMED
+  FOLLOW_UP_REQUIRED
+  CLOSED_LOST
+}
+
+enum WhatsAppConversationMode {
+  BOT // the assistant may answer
+  HUMAN // an admin has taken over; the assistant stays silent
+}
+
+model WhatsAppConversation {
+  id                  String                   @id @default(cuid())
+  /// Our business number's Meta phone_number_id.
+  phoneNumberId       String
+  /// Customer WhatsApp id: digits with country code (e.g. 919812345678).
+  phone               String
+  contactName         String?
+  kapsoConversationId String?
+  /// Matched customer account (User.phone = last 10 digits), when one exists.
+  userId              String?
+  user                User?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  mode                WhatsAppConversationMode @default(BOT)
+  takenOverById       String?
+  leadStage           WhatsAppLeadStage        @default(NEW_INQUIRY)
+  leadStageAt         DateTime?
+  /// What THIS customer told us (requirement memory): whitelisted keys, each
+  /// value checked against the customer's own words. Cleared on opt-out.
+  profile             Json?
+  profileUpdatedAt    DateTime?
+  /// Staff reminder only; nothing is sent to the customer automatically.
+  followUpAt          DateTime?
+  lastInboundAt       DateTime?
+  lastOutboundAt      DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  messages            WhatsAppMessage[]
+  tickets             SupportTicket[]
+
+  @@unique([phoneNumberId, phone])
+  @@index([updatedAt])
+  @@index([leadStage])
+}
+
+enum WhatsAppDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum WhatsAppSender {
+  CUSTOMER
+  BOT
+  AGENT
+}
+
+model WhatsAppMessage {
+  id             String               @id @default(cuid())
+  conversationId String
+  conversation   WhatsAppConversation @relation(fields: [conversationId], references: [id])
+  direction      WhatsAppDirection
+  sender         WhatsAppSender
+  /// Admin who sent it, for AGENT messages.
+  agentId        String?
+  /// Provider message id (wamid). Unique: the dedupe key for webhook retries.
+  wamid          String?              @unique
+  /// text | image | audio | document | location | interactive | ...
+  type           String
+  body           String?
+  /// received | sending | sent | delivered | read | failed | skipped
+  status         String
+  error          String?
+  /// Original webhook message object (inbound) for later phases (media, location).
+  raw            Json?
+  /// Assistant replies only: what the model classified, the reply language,
+  /// which model answered and how long the whole reply took (ms).
+  intent         String?
+  language       String?
+  model          String?
+  latencyMs      Int?
+  /// Set when a safety check replaced the model's text (e.g. "ungrounded_price").
+  guard          String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([conversationId, createdAt])
+}
+
+/// Admin-curated business knowledge for the WhatsApp assistant (policies, FAQs,
+/// how-to). Only ACTIVE entries are retrieved. Prices, stock, orders and
+/// recycling rates are NOT stored here — they are read live from their tables.
+/// FACT: business information. FAQ: a question with its approved answer.
+/// EXAMPLE: a corrected reply, used as a few-shot example once approved.
+enum WhatsAppKnowledgeKind {
+  FACT
+  FAQ
+  EXAMPLE
+}
+
+model WhatsAppKnowledge {
+  id              String                @id @default(cuid())
+  title           String                @unique
+  kind            WhatsAppKnowledgeKind @default(FACT)
+  /// FAQ / EXAMPLE: the customer question this answers.
+  question        String?
+  content         String
+  /// Only active entries reach the assistant. Corrections start inactive.
+  active          Boolean               @default(true)
+  /// EXAMPLE: the assistant reply that was corrected.
+  sourceMessageId String?
+  approvedById    String?
+  approvedAt      DateTime?
+  updatedById     String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([active])
+  @@index([kind, active])
+}
+
+enum SupportTicketCategory {
+  ORDER_STATUS
+  DELIVERY
+  WRONG_ITEM
+  DAMAGED
+  BILLING
+  PRODUCT_COMPLAINT
+  CANCELLATION
+  REFUND
+  PAYMENT_DISPUTE
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+/// A customer problem the assistant could not settle itself. Opened by the
+/// backend (never by the model's say-so alone) and worked by staff.
+model SupportTicket {
+  id             String                @id @default(cuid())
+  ticketNumber   String                @unique // TKT-1001
+  conversationId String?
+  conversation   WhatsAppConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  userId         String?
+  /// Set only when the order belongs to the linked customer.
+  orderId        String?
+  category       SupportTicketCategory
+  status         SupportTicketStatus   @default(OPEN)
+  priority       String                @default("normal") // normal | high
+  /// The customer's own words (trimmed), not a model summary.
+  summary        String
+  source         String                @default("whatsapp")
+  assignedToId   String?
+  resolution     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([status, createdAt])
+  @@index([conversationId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Waste pickup over WhatsApp: photo -> AI estimate -> quote -> location -> slot
+// -> RecyclingRequest -> collector. The AI only describes the photo; weight,
+// rates and money are calculated in code from admin-configured data.
+// ---------------------------------------------------------------------------
+
+enum RecyclingPayoutStatus {
+  NOT_APPLICABLE // the rule pays credits only
+  DUE
+  PAID
+}
+
+enum WasteQuoteStatus {
+  ANALYSING // photo queued for the vision model
+  NEEDS_INFO // evidence too weak: more photos or numbers requested
+  QUOTED // estimate sent with Schedule / More photos / Cancel buttons
+  AWAITING_LOCATION
+  AWAITING_ADDRESS // location received; asking for the address text + landmark
+  AWAITING_SLOT
+  SCHEDULED // slot reserved, RecyclingRequest created
+  REJECTED // not recyclable / unsupported photo
+  NOT_SERVICEABLE
+  CANCELLED
+  EXPIRED
+}
+
+model WasteQuote {
+  id                 String            @id @default(cuid())
+  quoteNumber        String            @unique // WQ-2026-000001
+  conversationId     String
+  phone              String // WhatsApp id, digits with country code
+  userId             String?
+  user               User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  status             WasteQuoteStatus  @default(ANALYSING)
+  // [{ wamid, storageKey, mimeType, size, sha256 }] — private storage only
+  photos             Json              @default("[]")
+  analysis           Json? // validated vision output (observations, never weight)
+  analysisModel      String?
+  analysisMs         Int?
+  analysisAttempts   Int               @default(0)
+  analysisLeaseUntil DateTime?
+  customerNotes      String? // counts / dimensions the customer typed
+  material           String? // rule material the photo was matched to
+  ruleId             String?
+  unit               RecyclingUnit?
+  creditsPerUnitX100 Int?
+  payoutPerUnitMinor Int?
+  estimatedMinGrams  Int?
+  estimatedMaxGrams  Int?
+  creditsMin         Int?
+  creditsMax         Int?
+  payoutMinMinor     Int?
+  payoutMaxMinor     Int?
+  limitations        String[]          @default([])
+  latitude           Float?
+  longitude          Float?
+  addressText        String?
+  landmark           String?
+  serviceAreaId      String?
+  slotDate           DateTime? // the pickup day (UTC midnight of the IST date)
+  slotWindowId       String?
+  slotOptions        Json? // the slots offered, so a tapped id is checked against them
+  recyclingRequestId String?           @unique
+  recyclingRequest   RecyclingRequest? @relation(fields: [recyclingRequestId], references: [id], onDelete: SetNull)
+  closedReason       String?
+  expiresAt          DateTime
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([conversationId, status])
+  @@index([status, analysisLeaseUntil])
+}
+
+// Where pickups are offered. A location is serviceable when it lies within
+// radiusKm of an active area's centre.
+model PickupServiceArea {
+  id        String   @id @default(cuid())
+  name      String
+  centreLat Float
+  centreLng Float
+  radiusKm  Int
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Daily pickup windows (IST). Capacity = pickups bookable per window per day.
+model PickupSlotWindow {
+  id          String             @id @default(cuid())
+  label       String // "10:00 – 13:00"
+  startMinute Int // minutes after IST midnight
+  endMinute   Int
+  capacity    Int
+  weekdays    Int[]              @default([1, 2, 3, 4, 5, 6]) // 0 = Sunday
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  requests    RecyclingRequest[]
+}
+
+model CollectorProfile {
+  id              String             @id @default(cuid())
+  userId          String             @unique
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  whatsappNumber  String // digits with country code
+  vehicleType     String // bicycle | two_wheeler | three_wheeler | mini_truck | truck
+  capacityKg      Int
+  baseLat         Float
+  baseLng         Float
+  serviceRadiusKm Int
+  isAvailable     Boolean            @default(true)
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  assignments     PickupAssignment[]
+}
+
+enum PickupAssignmentStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+  COMPLETED
+}
+
+model PickupAssignment {
+  id                 String                 @id @default(cuid())
+  recyclingRequestId String
+  recyclingRequest   RecyclingRequest       @relation(fields: [recyclingRequestId], references: [id], onDelete: Cascade)
+  collectorId        String
+  collector          CollectorProfile       @relation(fields: [collectorId], references: [id], onDelete: Cascade)
+  status             PickupAssignmentStatus @default(OFFERED)
+  method             String // MANUAL | AUTO
+  distanceKm         Float? // estimated road distance from the collector's base
+  assignedById       String? // null = automatic
+  offeredAt          DateTime               @default(now())
+  expiresAt          DateTime
+  respondedAt        DateTime?
+  note               String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  @@index([recyclingRequestId, status])
+  @@index([collectorId, status])
+  @@index([status, expiresAt])
+}
+
+// Waste pickup settings — singleton row (id = "default"), created on first read.
+model PickupSetting {
+  id                 String   @id @default("default")
+  autoAssign         Boolean  @default(false) // offer new pickups to the nearest eligible collector
+  offerMinutes       Int      @default(30) // how long a collector has to accept an offer
+  quoteValidityHours Int      @default(48)
+  slotDaysAhead      Int      @default(3)
+  updatedById        String?
+  updatedAt          DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Banner management (admin → Website → Banners).
+//
+// A Banner is an editable DRAFT plus a frozen LIVE snapshot. The storefront
+// reads only `live`, so editing, re-uploading or a failed processing job never
+// touches what visitors see until an admin publishes again (atomically, in one
+// transaction that also writes a BannerRevision for rollback).
+//
+// Media goes through MediaAsset: the upload is streamed to a private temp file
+// and processed by a background worker (sharp for images, FFmpeg for video) —
+// never inside the request handler.
+// ---------------------------------------------------------------------------
+enum BannerPlacement {
+  home_hero
+  marketplace
+  design_3d
+  rewards
+  category
+  promotion
+  services
+}
+
+enum BannerMediaType {
+  image
+  video
+}
+
+// Stored lifecycle only. "Processing", "Ready", "Scheduled" and "Expired" are
+// DERIVED from the media assets and the schedule, never stored, so they can
+// not drift from the truth.
+enum BannerStatus {
+  draft
+  published
+  archived
+}
+
+enum BannerTextAlign {
+  left
+  center
+  right
+}
+
+enum MediaAssetKind {
+  image
+  video
+}
+
+enum MediaAssetStatus {
+  queued
+  processing
+  ready
+  failed
+}
+
+model MediaAsset {
+  id           String           @id @default(cuid())
+  kind         MediaAssetKind
+  status       MediaAssetStatus @default(queued)
+  originalName String
+  mime         String // sniffed from the bytes, never the client's claim
+  sizeBytes    Int
+  // What the file was uploaded for ("home_hero:desktop") — drives the aspect
+  // check and the responsive widths generated.
+  purpose      String?
+  tempPath     String? // private, never served; removed after processing
+  width        Int?
+  height       Int?
+  durationMs   Int?
+  // Processed output: responsive AVIF/WebP widths, JPEG fallback, thumbnail,
+  // H.264 video + poster. Public URLs only; see services/banner-media.mjs.
+  variants     Json?
+  outputBytes  Int?
+  storageKeys  String[]         @default([]) // every object written, for cleanup
+  error        String? // admin-readable reason when status = failed
+  attempts     Int              @default(0)
+  leaseUntil   DateTime?
+  createdById  String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  processedAt  DateTime?
+
+  desktopFor Banner[] @relation("BannerDesktopAsset")
+  tabletFor  Banner[] @relation("BannerTabletAsset")
+  mobileFor  Banner[] @relation("BannerMobileAsset")
+  posterFor  Banner[] @relation("BannerPosterAsset")
+
+  @@index([status, leaseUntil])
+}
+
+model Banner {
+  id              String          @id @default(cuid())
+  name            String // internal, never shown to visitors
+  placement       BannerPlacement
+  categoryId      String? // placement = category; null = every category page
+  category        Category?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  mediaType       BannerMediaType @default(image)
+  desktopAssetId  String?
+  desktopAsset    MediaAsset?     @relation("BannerDesktopAsset", fields: [desktopAssetId], references: [id], onDelete: Restrict)
+  tabletAssetId   String?
+  tabletAsset     MediaAsset?     @relation("BannerTabletAsset", fields: [tabletAssetId], references: [id], onDelete: Restrict)
+  mobileAssetId   String?
+  mobileAsset     MediaAsset?     @relation("BannerMobileAsset", fields: [mobileAssetId], references: [id], onDelete: Restrict)
+  posterAssetId   String?
+  posterAsset     MediaAsset?     @relation("BannerPosterAsset", fields: [posterAssetId], references: [id], onDelete: Restrict)
+  heading         String?
+  description     String?
+  ctaLabel        String?
+  ctaUrl          String? // internal route ("/products") or https URL; validated on write
+  altText         String?
+  textAlign       BannerTextAlign @default(left)
+  textColor       String? // #rrggbb
+  backgroundColor String? // #rrggbb
+  displayOrder    Int             @default(0) // lower = first; live immediately
+  durationMs      Int             @default(6000) // carousel slide time
+  startAt         DateTime?
+  endAt           DateTime?
+  status          BannerStatus    @default(draft)
+  live            Json? // the published snapshot — the ONLY thing the storefront reads
+  version         Int             @default(0) // live revision number (0 = never published)
+  draftUpdatedAt  DateTime        @default(now())
+  createdById     String?
+  updatedById     String?
+  publishedAt     DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  revisions BannerRevision[]
+
+  @@index([placement, status, displayOrder])
+  @@index([deletedAt])
+}
+
+model BannerRevision {
+  id            String   @id @default(cuid())
+  bannerId      String
+  banner        Banner   @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+  version       Int
+  snapshot      Json
+  publishedById String?
+  createdAt     DateTime @default(now())
+
+  @@unique([bannerId, version])
 }

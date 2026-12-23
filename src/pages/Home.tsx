@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CampaignPopup, HomepageCampaignBanner, PromotionCards } from "@/components/marketing/campaigns";
+import { CampaignPopup, PromotionCards } from "@/components/marketing/campaigns";
 import { useBuyerProducts } from "../lib/products";
 import { useCategoryTree } from "../lib/categories";
 import { isCatalogHydrated, onCatalogPersistError } from "@/admin/catalog-store";
@@ -10,16 +10,19 @@ import { TrendingProducts } from "../components/home/TrendingProducts";
 import { pickTrending } from "../components/home/home-selection";
 import { ShopProductsGrid } from "../components/home/ShopProductsGrid";
 import { DesignBanner, MarketplaceBanner } from "../components/home/PromoBanners";
+import { SiteBanner } from "../components/banners/BannerView";
 
 // ============================================================
 // Home — the Zolo Packaging storefront landing page.
 //
 // Sequence (fixed by the redesign brief; header and footer live in App):
-//   Shop by Category → Hero carousel → Our Services → Trending Products →
-//   Shop Products (3 × 3) → Z4 Marketplace → Design Your Packaging in 3D
+//   Shop by Category → Hero carousel → Trending Products →
+//   Shop Products (3 × 3) → Our Services → Z4 Marketplace →
+//   Design Your Packaging in 3D
 //
-// Admin-managed campaign blocks (Marketing → Campaigns) sit after the hero
-// and render nothing unless a campaign is live for that placement.
+// Admin-managed hero slides (Marketing → Campaigns, placement "Homepage hero
+// slide") replace the built-in hero slides while any is live. Promotion cards
+// sit after the hero and render nothing unless one is live.
 //
 // Data rules:
 //   * Products come only from the live catalogue — no demo array.
@@ -46,13 +49,14 @@ export default function Home() {
 
       <CategoryStrip tree={tree} />
       <HeroCarousel />
+      {/* Website → Banners → "Promotional campaign banner": nothing renders until one is live. */}
+      <SiteBanner placement="promotion" shell className="mt-4 sm:mt-6" />
 
-      <HomepageCampaignBanner />
       <PromotionCards />
 
-      <ServicesRow />
       <TrendingProducts products={trending} loading={catalogLoading} failed={catalogFailed} />
       <ShopProductsGrid tree={tree} />
+      <ServicesRow />
       <MarketplaceBanner />
       <DesignBanner />
     </main>

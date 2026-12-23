@@ -80,6 +80,30 @@ export async function put({ name, mime, buffer }) {
   return key;
 }
 
+// Processed banner media (services/banner-media.mjs) additionally writes AVIF
+// variants and H.264 video. Kept out of EXT_BY_MIME so the product image
+// upload route, which checks supportedMime(), does not start accepting video.
+const MEDIA_EXT_BY_MIME = { ...EXT_BY_MIME, "image/avif": "avif", "video/mp4": "mp4" };
+
+/**
+ * Persist processed, PUBLIC banner media. Same storage rules as put(): object
+ * storage when configured (immutable cache headers), otherwise local disk
+ * served by the /uploads static mount. Keys are timestamped and random, so a
+ * new version never overwrites an old one and rollback stays possible.
+ */
+export async function putPublicMedia({ name, mime, buffer }) {
+  const ext = MEDIA_EXT_BY_MIME[mime];
+  if (!ext) throw new Error(`Unsupported media type ${mime}`);
+  const key = makeKey(name, ext);
+  if (objectStore.isEnabled) return objectStore.putObject({ key: `public/${key}`, mime, buffer, visibility: "public" });
+  writeFileSync(join(PUBLIC_DIR, key), buffer);
+  return key;
+}
+
+/** Private scratch space for uploads waiting to be processed. Never served. */
+export const MEDIA_TEMP_DIR = join(UPLOADS_DIR, "tmp-media");
+mkdirSync(MEDIA_TEMP_DIR, { recursive: true });
+
 /**
  * Persist a PRIVATE file (KYC document). The returned key is NOT addressable
  * over HTTP: there is no static mount for this directory, so the only way to
