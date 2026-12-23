@@ -8,6 +8,7 @@ import { hydrateCart, useCart } from "../../lib/cart-store";
 import { orderApi, type CheckoutPaymentMethod, type Quote } from "../../lib/api/commerce";
 import { checkoutMethodsApi, type PublicPaymentMethod } from "../../lib/api/settings";
 import { useCheckout, clearCheckoutState } from "./checkout-context";
+import { useAuthSession } from "../../components/auth/AuthContext";
 
 const inr = (m: number) => "₹" + Math.round(m / 100).toLocaleString("en-IN");
 const ICON: Record<string, typeof Banknote> = { cod: Banknote, upi: QrCode, bank_transfer: Building2, neft: Building2, cheque: FileText };
@@ -21,6 +22,11 @@ export default function CheckoutPayment() {
   const [methods, setMethods] = useState<PublicPaymentMethod[] | null>(null);
   const [methodsError, setMethodsError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
+  // WhatsApp order updates: starts from the customer's saved choice, so an
+  // earlier opt-out is never silently reversed.
+  const { user } = useAuthSession();
+  const [whatsappUpdates, setWhatsappUpdates] = useState(true);
+  useEffect(() => { if (user) setWhatsappUpdates(user.preferences?.whatsapp !== false); }, [user]);
 
   // A stable idempotency key for THIS checkout attempt — a double-click or a
   // retry after a network blip never creates two orders.
@@ -69,6 +75,7 @@ export default function CheckoutPayment() {
         couponCode: couponCode ?? null,
         paymentMethod,
         idempotencyKey,
+        whatsappUpdates,
       });
       clearCheckoutState();
       await hydrateCart(); // cart was cleared server-side
@@ -198,7 +205,16 @@ export default function CheckoutPayment() {
                   className="pt-3"
                 />
               </dl>
-              <Button size="lg" className="mt-5 w-full" onClick={placeOrder} disabled={placing || blocked}>
+              <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-sm text-dark-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#C44F00]"
+                  checked={whatsappUpdates}
+                  onChange={(e) => setWhatsappUpdates(e.target.checked)}
+                />
+                <span>Send me order updates on WhatsApp<span className="block text-xs text-dark-500">You can turn this off anytime in your account settings.</span></span>
+              </label>
+              <Button size="lg" className="mt-4 w-full" onClick={placeOrder} disabled={placing || blocked}>
                 {placing
                   ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Placing order…</>
                   : <>Place order{selected ? ` (${selected.key === "cod" ? "COD" : selected.displayName})` : ""}</>}

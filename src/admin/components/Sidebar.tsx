@@ -2,8 +2,10 @@ import {
   Building2,
   Factory,
   FileText,
+  GalleryHorizontal,
   LayoutDashboard,
   Megaphone,
+  MessageCircle,
   Package,
   ReceiptText,
   Recycle,
@@ -68,6 +70,16 @@ const NAV_GROUPS: NavGroup[] = [
       { to: "/admin/returns", label: "Returns & Recycling", icon: Recycle },
       { to: "/admin/reports", label: "Reports", icon: ReceiptText },
       { to: "/admin/marketing", label: "Marketing", icon: Megaphone },
+      { to: "/admin/marketplace", label: "Marketplace", icon: Store },
+      // Template notifications: Meta review status, message log, consent.
+      { to: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
+    ],
+  },
+  {
+    // Website management (CMS): what visitors see on the storefront.
+    heading: "Website",
+    items: [
+      { to: "/admin/banners", label: "Banners", icon: GalleryHorizontal },
     ],
   },
   {

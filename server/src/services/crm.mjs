@@ -19,6 +19,7 @@ import { prisma } from "../lib/prisma.mjs";
 import { badRequest, conflict, notFound } from "../lib/http.mjs";
 import { newOrderNumber, newPaymentNumber } from "../lib/commerce.mjs";
 import { recordEvent } from "./events.mjs";
+import { queueTemplate } from "./whatsapp-notify/queue.mjs";
 
 /** Payment rows in these states count as money actually received. */
 const PAID_STATUSES = new Set(["PAID", "SUCCESS"]);
@@ -39,6 +40,35 @@ export const hasEmail = (email) =>
   Boolean(email) && !String(email).toLowerCase().endsWith(".invalid");
 
 const digits = (s) => String(s ?? "").replace(/\D/g, "");
+
+/** The undeliverable address stored for a customer who has only a phone number (see hasEmail). */
+export const placeholderEmail = (phone10) => `${phone10}@no-email.zolopacking.invalid`;
+const NO_LOGIN_HASH = "!whatsapp-created:no-login";
+
+/**
+ * The customer account for a WhatsApp number: the existing one when the phone
+ * matches, otherwise a no-login customer record (the CRM's walk-in convention).
+ */
+export async function ensureWhatsAppCustomer(tx, { phone, contactName }, source) {
+  const last10 = phone.replace(/\D/g, "").slice(-10);
+  const existing = await tx.user.findUnique({ where: { phone: last10 } });
+  // Only a customer account receives the pickup. If staff (a collector, admin,
+  // sales rep) own the number, the pickup gets its own no-login customer record
+  // with no phone (phone is unique), never the staff account.
+  // NOTE: phones are not OTP-verified at registration, so a buyer account with
+  // this number is trusted as the same person, as the WhatsApp assistant does.
+  if (existing?.role === "buyer") return existing;
+  if (existing) {
+    const separate = await tx.user.findUnique({ where: { email: placeholderEmail(last10) } });
+    if (separate) return separate;
+  }
+  const [firstName, ...rest] = String(contactName || "WhatsApp customer").trim().split(/\s+/);
+  const user = await tx.user.create({
+    data: { email: placeholderEmail(last10), phone: existing ? null : last10, firstName: firstName.slice(0, 60), lastName: rest.join(" ").slice(0, 60) || null, passwordHash: NO_LOGIN_HASH, role: "buyer" },
+  });
+  await recordEvent({ eventType: "customer.created_from_whatsapp", entityType: "User", entityId: user.id, metadata: { source } }, tx);
+  return user;
+}
 /** Phone stored normalised (last 10 digits) to match the User.phone convention. */
 const normalizePhone = (raw) => {
   const d = digits(raw);
@@ -161,7 +191,7 @@ export async function createCustomer(adminUser, input = {}) {
   //   * hasEmail() below is the single test the rest of the system uses to
   //     decide whether a customer is contactable by email.
   const placeholder = !email;
-  const storedEmail = email || `${phone}@no-email.zolopacking.invalid`;
+  const storedEmail = email || placeholderEmail(phone);
 
   const [firstName, ...rest] = name.split(/\s+/);
 
@@ -614,7 +644,7 @@ async function addPaymentInTx(tx, adminUser, orderId, input = {}) {
  * Atomically: create the payment → restate the order → write the audit event.
  */
 export async function addPayment(adminUser, orderId, input = {}) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const payment = await addPaymentInTx(tx, adminUser, orderId, input);
     const totals = await recomputeOrderPayment(tx, orderId);
     const order = await tx.order.findUnique({
@@ -623,6 +653,14 @@ export async function addPayment(adminUser, orderId, input = {}) {
     });
     return { payment, order, totals };
   });
+  await notifyPaymentReceived(result.payment, result.order.userId);
+  return result;
+}
+
+/** Post-commit WhatsApp receipt for a settled payment (the resolver re-checks PAID). */
+async function notifyPaymentReceived(payment, userId) {
+  if (!payment || !PAID_STATUSES.has(payment.status) || !userId) return;
+  await queueTemplate({ key: "payment_received", userId, entityType: "Payment", entityId: payment.id });
 }
 
 /**
@@ -637,7 +675,7 @@ export async function addPayment(adminUser, orderId, input = {}) {
  * so the ledger never fills with no-op rows.
  */
 export async function markFullPayment(adminUser, orderId, input = {}) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // Same lock as addPaymentInTx: two clicks must not both settle.
     const locked = await tx.$queryRawUnsafe(`SELECT id FROM "Order" WHERE id = $1 FOR UPDATE`, orderId);
     if (locked.length === 0) throw notFound("Order not found");
@@ -660,8 +698,10 @@ export async function markFullPayment(adminUser, orderId, input = {}) {
       paidAt: input.paidAt,
     });
     const totals = await recomputeOrderPayment(tx, orderId);
-    return { payment, totals, settledMinor: outstanding };
+    return { payment, totals, settledMinor: outstanding, userId: order.userId };
   });
+  await notifyPaymentReceived(result.payment, result.userId);
+  return { payment: result.payment, totals: result.totals, settledMinor: result.settledMinor };
 }
 
 /**
@@ -734,7 +774,7 @@ export async function refundPayment(adminUser, paymentId, input = {}) {
     throw badRequest("Enter a refund amount greater than zero", "AMOUNT_INVALID");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
       include: { refunds: true, order: true },
@@ -788,8 +828,10 @@ export async function refundPayment(adminUser, paymentId, input = {}) {
       tx,
     );
 
-    return { refund, totals };
+    return { refund, totals, userId: payment.order.userId };
   });
+  await queueTemplate({ key: "refund_processed", userId: result.userId, entityType: "Refund", entityId: result.refund.id });
+  return { refund: result.refund, totals: result.totals };
 }
 
 // ---------------------------------------------------------------------------

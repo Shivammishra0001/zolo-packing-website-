@@ -48,6 +48,8 @@ export const registerSchema = z.object({
     .min(1, "Email is required")
     .regex(EMAIL_REGEX, "Enter a valid email address"),
   password: passwordSchema,
+  // "Send me order updates on WhatsApp" — saved with a consent timestamp.
+  whatsappUpdates: z.boolean(),
 });
 
 export type LoginFormValues = z.infer<typeof loginSchema>;

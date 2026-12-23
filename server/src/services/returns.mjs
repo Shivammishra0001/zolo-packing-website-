@@ -21,6 +21,7 @@ import { recordEvent, notify, notifyRoles } from "./events.mjs";
 import { recomputeOrderPayment } from "./crm.mjs";
 import { newPaymentNumber } from "../lib/commerce.mjs";
 import { putPrivate, readPrivate, supportedPrivateMime } from "../lib/storage.mjs";
+import { queueTemplate } from "./whatsapp-notify/queue.mjs";
 
 // ---- Policy ----------------------------------------------------------------
 
@@ -549,7 +550,7 @@ export async function adminCompleteRefund(adminId, id, { amountMinor, reference,
   const ref = String(reference ?? "").trim();
   if (!ref) throw badRequest("A payment reference (UTR / transaction id) is required to complete a refund", "REFERENCE_REQUIRED");
 
-  const after = await prisma.$transaction(async (tx) => {
+  const { after, refundId } = await prisma.$transaction(async (tx) => {
     const r = await forAdmin(tx, id);
     if (r.status !== "REFUND_PROCESSING") throw conflict("Refund can only be completed from refund-processing", "INVALID_TRANSITION");
 
@@ -569,7 +570,7 @@ export async function adminCompleteRefund(adminId, id, { amountMinor, reference,
     const alreadyRefunded = payment.refunds.filter((x) => x.status !== "rejected").reduce((s, x) => s + x.amountMinor, 0);
     if (alreadyRefunded + amount > payment.amountMinor) throw badRequest("Refund exceeds the remaining refundable amount");
 
-    await tx.refund.create({
+    const refund = await tx.refund.create({
       data: {
         // Random, not count()+1: two concurrent refunds both read the same
         // count and collide on refundNumber @unique, surfacing as an unmapped
@@ -597,9 +598,11 @@ export async function adminCompleteRefund(adminId, id, { amountMinor, reference,
     // collected.
     await recomputeOrderPayment(tx, payment.orderId);
 
-    return transition(tx, r, "REFUNDED", { actorId: adminId, note: notes ?? `Refund ₹${(amount / 100).toFixed(2)} · ref ${ref}` });
+    const moved = await transition(tx, r, "REFUNDED", { actorId: adminId, note: notes ?? `Refund ₹${(amount / 100).toFixed(2)} · ref ${ref}` });
+    return { after: moved, refundId: refund.id };
   });
   await notifyCustomer(after, "REFUNDED");
+  await queueTemplate({ key: "refund_processed", userId: after.userId, entityType: "Refund", entityId: refundId });
   return adminGet(after.id);
 }
 

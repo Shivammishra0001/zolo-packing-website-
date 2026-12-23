@@ -342,10 +342,29 @@ app.get(/.*/, (req, res, next) => {
   res.setHeader("Cache-Control", "no-store, must-revalidate");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   readFile(indexHtml).then(
-    (html) => res.send(html),
+    async (html) => res.send(await withLiveBanners(html)),
     () => next(),
   );
 });
+
+// Inline the live website banners into the page so the first render already
+// knows which hero/banners to show: no extra round trip before the LCP image,
+// and no layout shift when banners arrive. Best effort — if the database is
+// unreachable the page is sent unchanged and the client fetches (or falls back
+// to its last-known-good copy, then to the built-in content).
+async function withLiveBanners(html) {
+  try {
+    const { listLiveBanners } = await import("./server/src/services/banners.mjs");
+    const json = JSON.stringify(await listLiveBanners())
+      .replace(/</g, "\\u003c")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+    // A function replacement: "$&" or "$1" inside banner copy must stay literal.
+    return String(html).replace("</head>", () => `<script>window.__ZOLO_BANNERS__=${json}</script></head>`);
+  } catch {
+    return html;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Listen
@@ -372,6 +391,21 @@ server.on("listening", () => {
   console.log(`  Health:      /api/v1/public/health`);
   console.log(`  Frontend:    dist/ (index.html ${(size / 1024).toFixed(0)} KB)`);
   console.log("");
+  // WhatsApp template notification queue. It only sends jobs that were queued
+  // for Meta-approved, admin-enabled templates; with none enabled it is idle.
+  import("./server/src/services/whatsapp-notify/queue.mjs")
+    .then(({ startNotificationWorker }) => startNotificationWorker())
+    .catch((err) => console.warn("  ! WhatsApp notification worker not started:", err.message.split("\n")[0]));
+  // Waste pickup: photo-analysis queue (idle unless a WhatsApp photo arrives)
+  // and the sweep that expires unanswered collector offers.
+  Promise.all([import("./server/src/services/waste-pickup/analysis.mjs"), import("./server/src/services/waste-pickup/collectors.mjs")])
+    .then(([analysis, collectors]) => { analysis.startWasteWorker(); collectors.startOfferSweep(); })
+    .catch((err) => console.warn("  ! Waste pickup workers not started:", err.message.split("\n")[0]));
+  // Banner media: resizes images / transcodes video uploaded in Admin → Banners
+  // (and retries or fails visibly anything a restart interrupted).
+  import("./server/src/services/banner-media.mjs")
+    .then(({ startBannerMediaWorker }) => startBannerMediaWorker())
+    .catch((err) => console.warn("  ! Banner media worker not started:", err.message.split("\n")[0]));
 });
 
 server.on("error", (err) => {

@@ -93,7 +93,12 @@ export default function Quotations() {
     {
       key: "id",
       header: "RFQ ID",
-      render: (r) => <span className="font-bold erp-text">{r.id}</span>,
+      render: (r) => (
+        <span className="inline-flex items-center gap-2">
+          <span className="font-bold erp-text">{r.id}</span>
+          {r.source === "whatsapp" && <Badge tone="success">WhatsApp</Badge>}
+        </span>
+      ),
     },
     {
       key: "customer",

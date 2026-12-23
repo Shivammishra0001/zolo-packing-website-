@@ -14,6 +14,7 @@
 import { prisma } from "../lib/prisma.mjs";
 import { notify, notifyRoles } from "./events.mjs";
 import { getNotificationSettings } from "./settings.mjs";
+import { templateByKey } from "./whatsapp-templates/registry/index.mjs";
 
 export const NOTIFICATION_EVENTS = [
   { key: "CUSTOMER_REGISTRATION", label: "Customer registration", mandatory: true },
@@ -30,6 +31,7 @@ export const NOTIFICATION_EVENTS = [
   { key: "SHIPMENT_IN_TRANSIT", label: "Shipment in transit", mandatory: true },
   { key: "ORDER_DELIVERED", label: "Order delivered", mandatory: true },
   { key: "REFUND_UPDATE", label: "Refund / payment update", mandatory: true },
+  { key: "STARTUP_HAND_UPDATE", label: "Zolo Marketplace application", mandatory: true },
   { key: "PROMOTION", label: "Offers & news (marketing)", mandatory: false },
 ];
 
@@ -48,15 +50,38 @@ export function effectiveMatrix(eventMatrix = {}) {
   return out;
 }
 
-async function recordSkipped({ channel, provider, recipient, messageType, entityType, entityId, userId, subject, body, reason }) {
+async function recordSkipped({ channel, provider, recipient, messageType, entityType, entityId, userId, subject, body, reason, templateName = null }) {
   try {
     const d = await prisma.notificationDelivery.create({
-      data: { channel, provider, recipient: recipient || "unconfigured", messageType, entityType, entityId, userId, subject, body, status: "SKIPPED", error: reason },
+      data: { channel, provider, recipient: recipient || "unconfigured", messageType, entityType, entityId, userId, subject, body, status: "SKIPPED", error: reason, templateName },
     });
     return { status: "SKIPPED", error: reason, deliveryId: d.id };
   } catch {
     return { status: "SKIPPED", error: reason, deliveryId: null };
   }
+}
+
+/**
+ * WhatsApp for one customer event. An approved, enabled template is used when
+ * there is one. Otherwise free-form text, which Meta only accepts inside the
+ * customer's 24-hour service window — and, like templates, only to approved
+ * test numbers while the assistant is in test mode.
+ */
+async function sendCustomerWhatsApp({ user, base, title, fullBody, whatsappTemplate, waTemplate }) {
+  const skip = (reason) => recordSkipped({ ...base, templateName: waTemplate, channel: "whatsapp", provider: "none", recipient: user.phone, body: fullBody, reason });
+  const { templateSendable } = await import("./whatsapp-templates/store.mjs");
+  if (whatsappTemplate && waTemplate && (await templateSendable(waTemplate))) {
+    const { queueTemplate } = await import("./whatsapp-notify/queue.mjs");
+    return queueTemplate({ ...whatsappTemplate, userId: user.id });
+  }
+  const { sendWhatsApp, toWhatsAppNumber } = await import("./whatsapp.mjs");
+  const { getBotSettings, serviceWindowOpen } = await import("./whatsapp-bot.mjs");
+  const to = toWhatsAppNumber(user.phone);
+  const noTemplate = whatsappTemplate ? "the template is not approved and enabled yet" : "no template exists for this event";
+  if (!(await serviceWindowOpen(to))) return skip(`Outside the 24-hour WhatsApp window and ${noTemplate}`);
+  const bot = await getBotSettings();
+  if (bot.testMode && !bot.testNumbers.includes(to)) return skip("Test mode: recipient is not an approved test number");
+  return sendWhatsApp({ ...base, to: user.phone, body: `${title}\n\n${fullBody}` });
 }
 
 /**
@@ -70,8 +95,13 @@ async function recordSkipped({ channel, provider, recipient, messageType, entity
  * @param {string} [p.html]      optional email HTML body
  * @param {string} [p.link]      optional URL appended to email/WhatsApp
  * @param {boolean} [p.skipInApp] when the caller already wrote the in-app row
+ * @param {object} [p.whatsappTemplate] { key, entityType, entityId } — the
+ *   registry template and the exact record it announces. WhatsApp then uses
+ *   the approved template (verified against that record) instead of text.
+ *   Without it, free-form WhatsApp text is only sent inside the customer's
+ *   24-hour service window, because Meta rejects it outside.
  */
-export async function dispatch({ event, userId, title, body, html = null, link = null, entityType = null, entityId = null, skipInApp = false }) {
+export async function dispatch({ event, userId, title, body, html = null, link = null, entityType = null, entityId = null, skipInApp = false, whatsappTemplate = null }) {
   const result = { event, inApp: null, email: null, whatsapp: null, sms: null };
   try {
     const def = EVENT_BY_KEY[event];
@@ -88,6 +118,8 @@ export async function dispatch({ event, userId, title, body, html = null, link =
     const marketingOptedOut = !def.mandatory && prefs.promotions === false;
     const fullBody = link ? `${body}\n\n${link}` : body;
     const base = { messageType: event, entityType, entityId, userId: user.id };
+    // A WhatsApp skip names the template it held back, so the log shows it.
+    const waTemplate = whatsappTemplate ? templateByKey(whatsappTemplate.key)?.name ?? null : null;
 
     // In-app
     if (!skipInApp && s.inAppEnabled && channels.inApp && !marketingOptedOut) {
@@ -111,12 +143,9 @@ export async function dispatch({ event, userId, title, body, html = null, link =
 
     // WhatsApp — needs the admin channel AND the customer's opt-in (default on).
     if (channels.whatsapp && !marketingOptedOut) {
-      if (!s.whatsappEnabled) result.whatsapp = await recordSkipped({ ...base, channel: "whatsapp", provider: "none", recipient: user.phone, body: fullBody, reason: "WhatsApp channel disabled by admin" });
-      else if (prefs.whatsapp === false) result.whatsapp = await recordSkipped({ ...base, channel: "whatsapp", provider: "none", recipient: user.phone, body: fullBody, reason: "Customer opted out of WhatsApp" });
-      else {
-        const { sendWhatsApp } = await import("./whatsapp.mjs");
-        result.whatsapp = await sendWhatsApp({ ...base, to: user.phone, body: `${title}\n\n${fullBody}` });
-      }
+      if (!s.whatsappEnabled) result.whatsapp = await recordSkipped({ ...base, templateName: waTemplate, channel: "whatsapp", provider: "none", recipient: user.phone, body: fullBody, reason: "WhatsApp channel disabled by admin" });
+      else if (prefs.whatsapp === false) result.whatsapp = await recordSkipped({ ...base, templateName: waTemplate, channel: "whatsapp", provider: "none", recipient: user.phone, body: fullBody, reason: "Customer opted out of WhatsApp" });
+      else result.whatsapp = await sendCustomerWhatsApp({ user, base, title, fullBody, whatsappTemplate, waTemplate });
     }
 
     // SMS — provider abstraction: no SMS provider is integrated, so this is

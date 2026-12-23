@@ -27,3 +27,23 @@ if (!process.env.__ZOLO_TEST_DB_SET) {
   process.env.UPLOADS_DIR ??= new URL("../uploads-test", import.meta.url).pathname;
   process.env.__ZOLO_TEST_DB_SET = "1";
 }
+
+// Tests must never reach a live messaging provider: server/.env may hold real
+// WhatsApp/Kapso credentials, and several tests switch the channel on and
+// dispatch to fixture customers. A test that needs a provider sets its own
+// values pointing at a local stub (see whatsapp-bot.test.mjs).
+//
+// Blank, never delete: the Prisma client loads server/.env when it starts and
+// fills in every variable that is MISSING, so a deleted key came straight back
+// (tests were reaching the live model server). It never overwrites a key that
+// exists, and every reader treats "" as unset.
+for (const key of [
+  "WHATSAPP_PROVIDER", "WHATSAPP_ACCESS_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_BUSINESS_ACCOUNT_ID",
+  "KAPSO_API_KEY", "KAPSO_PHONE_NUMBER_ID", "KAPSO_WEBHOOK_SECRET", "KAPSO_API_BASE_URL",
+  // Same for the model server: tests use a local Ollama-format stub, never the
+  // owner's GPU server or its credentials.
+  "LLM_PROVIDER", "OLLAMA_API_KEY", "OLLAMA_CF_ACCESS_CLIENT_ID", "OLLAMA_CF_ACCESS_CLIENT_SECRET", "OLLAMA_KEEP_ALIVE",
+  "GRAPHFORGE_LLM_BASE_URL", "GRAPHFORGE_LLM_API_KEY", "GRAPHFORGE_LLM_MODEL", "GRAPHFORGE_LLM_EMBED_MODEL", "GRAPHFORGE_LLM_REASONING_EFFORT",
+  "GRAPHFORGE_LLM_ENABLED", "GRAPHFORGE_LLM_TIMEOUT_MS", "GRAPHFORGE_LLM_MAX_CONCURRENCY", "OLLAMA_MAX_CONCURRENCY",
+  "VISION_MODEL_LLM_BASE_URL", "VISION_MODEL_NAME", "VISION_MODEL_API_KEY", "VISION_MODEL_TIMEOUT_MS", "VISION_MODEL_MAX_CONCURRENCY", "VISION_MODEL_ENABLED",
+]) process.env[key] = "";

@@ -75,6 +75,11 @@
   --color-navy-900: #0f172a;
   --color-navy-950: #020817;
 
+  /* Tokens used only by the admin-managed banner slot (components/banners)
+     and its admin preview. The storefront chrome does not use them. */
+  --color-zolo-surface: #f4f4f5;
+  --color-zolo-border: #e4e4e7;
+
   --radius-card: 12px;
   --radius-btn: 8px;
   --radius-input: 10px;

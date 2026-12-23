@@ -29,8 +29,17 @@ import { recomputeOrderPayment } from "./crm.mjs";
 import { HttpError } from "../lib/http.mjs";
 import { assertMethodAllowed, codChargeFor } from "./settings.mjs";
 import { dispatch } from "./notification-service.mjs";
+import { queueTemplate } from "./whatsapp-notify/queue.mjs";
+import { consentFields } from "./whatsapp-notify/consent.mjs";
 // Tiered pricing + commission are resolved server-side; see pricing.mjs.
 import { resolveUnitPriceMinor, commissionBpsFor, commissionFor } from "./pricing.mjs";
+
+// WhatsApp template per order/shipment status. Keyed by Order entity, so the
+// "dispatched" message is sent once even if both an admin status change and a
+// courier event announce it (dedupe). Statuses without a template fall back to
+// free-form text inside the 24-hour window only.
+const ORDER_STATUS_TEMPLATE = Object.freeze({ CONFIRMED: "order_confirmed", SHIPPED: "order_dispatched", DELIVERED: "order_delivered", CANCELLED: "order_cancelled" });
+const SHIPMENT_STATUS_TEMPLATE = Object.freeze({ AWB_BOOKED: "order_dispatched", DISPATCHED: "order_dispatched", PICKED_UP: "order_dispatched", DELIVERED: "order_delivered" });
 
 const availableStock = (p) => Math.max(0, p.stock - p.reservedStock);
 
@@ -213,6 +222,14 @@ const addressSnapshot = (a) => ({
  * PENDING with a PENDING COD payment; inventory is deducted immediately so the
  * stock can't be oversold. Idempotent on idempotencyKey.
  */
+/** Saves the checkout "order updates on WhatsApp" choice with its consent timestamp. */
+async function recordCheckoutWhatsAppChoice(userId, enabled) {
+  const current = await prisma.user.findUnique({ where: { id: userId }, select: { preferences: true } });
+  const prefs = current?.preferences && typeof current.preferences === "object" ? current.preferences : {};
+  if (prefs.whatsapp === enabled) return;
+  await prisma.user.update({ where: { id: userId }, data: { preferences: { ...prefs, whatsapp: enabled }, ...consentFields({ whatsapp: enabled }, "checkout") } });
+}
+
 export async function placeOrder(user, input) {
   const {
     shippingAddressId, billingAddressId, couponCode, paymentMethod = "cod", notes, idempotencyKey,
@@ -411,11 +428,23 @@ export async function placeOrder(user, input) {
     return created;
   });
 
+  // The checkout WhatsApp choice is saved before notifying, so it applies to
+  // this very order's messages.
+  // The order is already committed: a failure here must not fail the request.
+  if (typeof input.whatsappUpdates === "boolean") {
+    try {
+      await recordCheckoutWhatsAppChoice(user.id, input.whatsappUpdates);
+    } catch (e) {
+      console.error("[orders] could not save the checkout WhatsApp choice:", e.message);
+    }
+  }
+
   // Post-commit customer notifications (email/WhatsApp per admin settings).
   // The in-app row was already written inside the transaction.
   const total = `₹${(order.grandTotalMinor / 100).toLocaleString("en-IN")}`;
   await dispatch({
     event: "ORDER_CREATED", userId: user.id, skipInApp: true,
+    whatsappTemplate: { key: "order_received", entityType: "Order", entityId: order.id },
     title: `Order ${order.orderNumber} placed — ${total}`,
     body: `Thanks for your order! ${order.orderNumber} for ${total} (${order.items.length} item${order.items.length === 1 ? "" : "s"}) has been placed and is awaiting confirmation.${paymentMethod === "cod" ? " Please keep the amount ready for cash on delivery." : ""}`,
     entityType: "Order", entityId: order.id,
@@ -511,7 +540,7 @@ export async function getMyOrder(userId, orderId) {
 }
 
 export async function cancelMyOrder(userId, orderId, reason) {
-  return prisma.$transaction(async (tx) => {
+  const cancelled = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findFirst({ where: { id: orderId, userId }, include: { items: true } });
     if (!order) throw notFound("Order not found");
     if (!CUSTOMER_CANCELLABLE.has(order.status)) {
@@ -538,6 +567,9 @@ export async function cancelMyOrder(userId, orderId, reason) {
     const full = await tx.order.findUnique({ where: { id: order.id }, include: orderInclude });
     return shapeOrder(full);
   });
+  // Post-commit: confirm the cancellation on WhatsApp (template, verified).
+  await queueTemplate({ key: "order_cancelled", userId, entityType: "Order", entityId: orderId });
+  return cancelled;
 }
 
 // ---- Invoice (buyer or admin) ----
@@ -685,8 +717,10 @@ export async function adminUpdateStatus(adminUser, orderId, { status, note, cour
 
     const pretty = status.replace(/_/g, " ").toLowerCase();
     const event = status === "CONFIRMED" ? "ORDER_CONFIRMED" : status === "DELIVERED" ? "ORDER_DELIVERED" : status === "SHIPPED" ? "SHIPMENT_DISPATCHED" : "ORDER_STATUS_CHANGED";
+    const statusTemplate = ORDER_STATUS_TEMPLATE[status];
     after.push({
       event, userId: order.userId, skipInApp: true,
+      ...(statusTemplate ? { whatsappTemplate: { key: statusTemplate, entityType: "Order", entityId: order.id } } : {}),
       title: status === "CONFIRMED" ? `Order ${order.orderNumber} confirmed` : status === "DELIVERED" ? `Order ${order.orderNumber} delivered` : `Order ${order.orderNumber} is ${pretty}`,
       body: `Your order ${order.orderNumber} is now ${pretty}.${note ? `\n${note}` : ""}${status === "SHIPPED" && trackingNumber ? `\nTracking: ${trackingNumber}${courier ? ` (${courier})` : ""}` : ""}`,
       entityType: "Order", entityId: order.id,
@@ -822,6 +856,7 @@ export async function adminUpdatePayment(adminUser, paymentId, { status, referen
       after.push({
         event: isPaid ? "PAYMENT_RECEIVED" : status === "FAILED" ? "PAYMENT_FAILED" : "REFUND_UPDATE",
         userId: order.userId, skipInApp: true,
+        ...(isPaid ? { whatsappTemplate: { key: "payment_received", entityType: "Payment", entityId: payment.id } } : {}),
         title: isPaid ? `Payment of ${amt} received for ${order.orderNumber}` : `Payment update for ${order.orderNumber}`,
         body: `Payment ${payment.paymentNumber} (${amt}) for order ${order.orderNumber} is now ${status.replace(/_/g, " ").toLowerCase()}.${reference ? ` Reference: ${reference}.` : ""}`,
         entityType: "Order", entityId: order.id,
@@ -914,6 +949,7 @@ export async function adminCreateRefund(adminUser, paymentId, { amountMinor, rea
   }).then(async ({ refund, userId, orderNumber, orderId }) => {
     await dispatch({
       event: "REFUND_UPDATE", userId, skipInApp: true,
+      whatsappTemplate: { key: "refund_processed", entityType: "Refund", entityId: refund.id },
       title: `Refund of ₹${(amount / 100).toLocaleString("en-IN")} issued for ${orderNumber}`,
       body: `A refund of ₹${(amount / 100).toLocaleString("en-IN")} (${refund.refundNumber}) has been issued for order ${orderNumber}.${reason ? ` Reason: ${reason}.` : ""} It may take 5–7 working days to reflect.`,
       entityType: "Order", entityId: orderId,
@@ -1084,8 +1120,10 @@ export async function adminAddShipmentEvent(adminUser, shipmentId, { status, loc
   }).then(async ({ row, order }) => {
     const pretty = status.replace(/_/g, " ").toLowerCase();
     const event = status === "DELIVERED" ? "ORDER_DELIVERED" : status === "IN_TRANSIT" || status === "OUT_FOR_DELIVERY" ? "SHIPMENT_IN_TRANSIT" : status === "AWB_BOOKED" || status === "DISPATCHED" ? "SHIPMENT_DISPATCHED" : "ORDER_STATUS_CHANGED";
+    const shipmentTemplate = SHIPMENT_STATUS_TEMPLATE[status];
     await dispatch({
       event, userId: order.userId, skipInApp: true,
+      ...(shipmentTemplate ? { whatsappTemplate: { key: shipmentTemplate, entityType: "Order", entityId: order.id } } : {}),
       title: status === "DELIVERED" ? `Order ${order.orderNumber} delivered` : `Shipment update for ${order.orderNumber}`,
       body: `Your shipment ${row.shipmentNumber} for order ${order.orderNumber} is now ${pretty}${location ? ` — ${location}` : ""}.${row.trackingNumber ? `\nTracking: ${row.trackingNumber}${row.courier ? ` (${row.courier})` : ""}` : ""}`,
       entityType: "Order", entityId: order.id,

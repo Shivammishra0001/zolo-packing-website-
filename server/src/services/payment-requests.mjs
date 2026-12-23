@@ -372,6 +372,8 @@ export async function approvePaymentRequest(adminUser, id, { reference = null, n
   await dispatch({
     event: "PAYMENT_RECEIVED",
     userId: pr.userId,
+    // The template names an order, so it is used only for order payments.
+    ...(updated.paymentId ? { whatsappTemplate: { key: "payment_received", entityType: "Payment", entityId: updated.paymentId } } : {}),
     title: `Payment of ${amount} received — thank you`,
     body: `We've verified your payment of ${amount} for ${pr.title}${pr.order ? ` (order ${pr.order.orderNumber})` : ""}.${finalRef ? ` Reference: ${finalRef}.` : ""}`,
     entityType: "PaymentRequest",

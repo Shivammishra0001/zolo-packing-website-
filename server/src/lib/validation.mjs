@@ -21,6 +21,8 @@ export const registerSchema = z
     phone: z.string().max(20).optional(),
     accountType: z.enum(["buyer", "seller"]).default("buyer"),
     companyName: z.string().max(160).optional(),
+    // "Send me order updates on WhatsApp" — recorded as consent with a timestamp.
+    whatsappUpdates: z.boolean().optional(),
   })
   .refine(
     (v) => Boolean(v.email) || (v.phone ?? "").replace(/\D/g, "").length >= 10,
@@ -292,6 +294,8 @@ export const placeOrderSchema = z.object({
   notes: z.string().trim().max(500).optional().nullable(),
   // Idempotency key: repeated submits with the same key return the same order.
   idempotencyKey: z.string().trim().min(8).max(100).optional().nullable(),
+  // The checkout "order updates on WhatsApp" choice; omitted = no change.
+  whatsappUpdates: z.boolean().optional(),
 });
 
 export const cancelOrderSchema = z.object({

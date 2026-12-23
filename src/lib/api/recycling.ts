@@ -40,11 +40,14 @@ export interface RecyclingProgram { materials: ProgramMaterial[]; reward: Reward
 export interface Calculation {
   ruleId?: string | null; material?: string | null; unit?: RecyclingUnit | null; verifiedQuantity?: number | null;
   creditsPerUnit?: number | null; credits?: number | null; formula?: string; rounding?: string;
+  /** ₹ per unit when the rule pays cash; null when it pays credits only. */
+  payoutPerUnit?: number | null; payoutAmount?: number | null; payoutFormula?: string | null;
   /** true = frozen at approval; false = live preview from the current rule */
   snapshot: boolean;
   error?: string; code?: string | null;
 }
-export interface RecyclingFileMeta { id: string; fileName: string; mimeType: string; size: number; createdAt: string }
+export type RecyclingFileKind = "CUSTOMER_PHOTO" | "COLLECTION_PROOF";
+export interface RecyclingFileMeta { id: string; fileName: string; mimeType: string; size: number; createdAt: string; kind?: RecyclingFileKind }
 export interface RecyclingRequest {
   id: string; requestNumber: string; status: RecyclingStatus; material: string; unit: RecyclingUnit;
   estimatedQuantity: number; description: string | null;
@@ -55,12 +58,44 @@ export interface RecyclingRequest {
 }
 export interface RecyclingRule {
   id: string; material: string; unit: RecyclingUnit; creditsPerUnit: number; minQuantity: number | null; maxQuantity: number | null;
+  /** Optional cash rate in ₹ per unit, set by an admin. */
+  payoutPerUnit: number | null;
   isActive: boolean; archived: boolean; timesUsed?: number; createdAt: string; updatedAt: string;
 }
 export interface AdminRecyclingRequest extends RecyclingRequest {
   customer: { id: string; name: string; email: string; phone: string | null } | null;
   condition: RecyclingCondition | null; adminNotes: string | null; ruleId: string | null; verifiedAt: string | null;
   applicableRules?: RecyclingRule[];
+  source: "web" | "whatsapp";
+  whatsapp: WhatsAppPickupDetails | null;
+  payout: RecyclingPayout;
+}
+
+export type RecyclingPayoutStatus = "NOT_APPLICABLE" | "DUE" | "PAID";
+export interface RecyclingPayout { status: RecyclingPayoutStatus; amount: number | null; perUnit: number | null; paidAt: string | null; reference: string | null }
+
+export type PickupAssignmentStatus = "OFFERED" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED" | "COMPLETED";
+export interface PickupAssignmentSummary {
+  id: string; status: PickupAssignmentStatus; method: "AUTO" | "MANUAL"; distanceKm: number | null;
+  offeredAt: string; expiresAt: string; respondedAt: string | null; note: string | null;
+  collector: { id: string; name: string; phone: string | null; vehicleType: string | undefined };
+}
+/** What the photo model reported. Observations only: weight and money are calculated by the server. */
+export interface WasteObservations {
+  is_waste_paper?: boolean; material?: string; form?: string; item_count_min?: number | null; item_count_max?: number | null;
+  pile_size?: string; condition?: string; non_paper_items?: string[]; reference_objects?: string[]; confidence?: string; reason?: string;
+}
+export interface WhatsAppPickupDetails {
+  conversationId: string | null; quoteNumber: string | null; quoteId: string | null;
+  analysis: WasteObservations | null; analysisModel: string | null; analysisSeconds: number | null;
+  customerNotes: string | null; limitations: string[];
+  estimatedMinKg: number | null; estimatedMaxKg: number | null;
+  rate: { creditsPerUnit: number | null; payoutPerUnit: number | null; unit: string | null } | null;
+  estimate: { creditsMin: number | null; creditsMax: number | null; payoutMin: number | null; payoutMax: number | null } | null;
+  location: { latitude: number | null; longitude: number | null; landmark: string | null; address: string | null };
+  slot: { startsAt: string | null; endsAt: string | null; label: string | null };
+  customerConfirmedAt: string | null; collectedAt: string | null;
+  assignments: PickupAssignmentSummary[]; activeAssignment: PickupAssignmentSummary | null;
 }
 export type RecyclingCounts = { total: number } & Record<RecyclingStatus, number>;
 
@@ -138,14 +173,14 @@ export const ecoCreditsApi = {
 export const adminRecyclingApi = {
   overview: () => request<ReturnsRecyclingOverview>("/admin/recycling/overview"),
   rules: (includeArchived = false) => request<{ rules: RecyclingRule[] }>(`/admin/recycling/rules${includeArchived ? "?includeArchived=1" : ""}`),
-  createRule: (body: { material: string; unit: RecyclingUnit; creditsPerUnit: number; minQuantity?: number | null; maxQuantity?: number | null; isActive?: boolean }) =>
+  createRule: (body: { material: string; unit: RecyclingUnit; creditsPerUnit: number; payoutPerUnit?: number | null; minQuantity?: number | null; maxQuantity?: number | null; isActive?: boolean }) =>
     request<RecyclingRule>("/admin/recycling/rules", { method: "POST", body }),
-  updateRule: (id: string, body: Partial<{ material: string; unit: RecyclingUnit; creditsPerUnit: number; minQuantity: number | null; maxQuantity: number | null; isActive: boolean }>) =>
+  updateRule: (id: string, body: Partial<{ material: string; unit: RecyclingUnit; creditsPerUnit: number; payoutPerUnit: number | null; minQuantity: number | null; maxQuantity: number | null; isActive: boolean }>) =>
     request<RecyclingRule>(`/admin/recycling/rules/${id}`, { method: "PATCH", body }),
   setRuleActive: (id: string, on: boolean) => request<RecyclingRule>(`/admin/recycling/rules/${id}/${on ? "activate" : "deactivate"}`, { method: "POST" }),
   archiveRule: (id: string) => request<{ id: string }>(`/admin/recycling/rules/${id}`, { method: "DELETE" }),
 
-  requests: (p: { status?: string; material?: string; q?: string } = {}) =>
+  requests: (p: { status?: string; material?: string; q?: string; source?: "web" | "whatsapp" } = {}) =>
     request<{ requests: AdminRecyclingRequest[]; total: number; counts: RecyclingCounts }>(`/admin/recycling/requests${qs(p)}`),
   request: (id: string) => request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}`),
   schedulePickup: (id: string, date: string) => request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/pickup`, { method: "POST", body: { date } }),
@@ -154,10 +189,17 @@ export const adminRecyclingApi = {
   verify: (id: string, body: { verifiedQuantity: number; ruleId: string; condition?: RecyclingCondition | null; adminNotes?: string | null }) =>
     request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/verify`, { method: "POST", body }),
   /** `expectedCredits` is a staleness check only — the server recalculates the award. */
-  approve: (id: string, expectedCredits: number) => request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/approve`, { method: "POST", body: { expectedCredits } }),
+  approve: (id: string, expectedCredits: number, expectedPayout: number | null = null) =>
+    request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/approve`, { method: "POST", body: { expectedCredits, expectedPayout } }),
   reject: (id: string, reason: string) => request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/reject`, { method: "POST", body: { reason } }),
   downloadFile: (id: string, fileId: string) => requestBlob(`/admin/recycling/requests/${id}/files/${fileId}/download`),
+  /** Records that the cash was paid outside the app (UPI / bank / cash reference). */
+  markPayoutPaid: (id: string, reference: string) => request<AdminRecyclingRequest>(`/admin/recycling/requests/${id}/payout-paid`, { method: "POST", body: { reference } }),
 };
+
+/** "₹1,234.50" from rupees (the recycling API reports rupees, converted from paise server-side). */
+export const fmtRupees = (n: number | null | undefined) =>
+  n == null ? "—" : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 export const adminEcoCreditsApi = {
   overview: () => request<EcoDashboard>("/admin/eco-credits/overview"),

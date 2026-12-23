@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.mjs";
 import { encryptField } from "../lib/crypto.mjs";
 import { badRequest, conflict, forbidden, notFound } from "../lib/http.mjs";
 import { recordEvent, notify, notifyRoles } from "./events.mjs";
+import { queueSellerTemplate } from "./whatsapp-notify/queue.mjs";
 
 // ---- Serialisation: never leak sensitive/opaque fields to the client --------
 const serializeBank = (b) => ({
@@ -189,7 +190,7 @@ export async function submit(profile, actorId) {
     throw badRequest(`Cannot submit — incomplete sections: ${completeness.missing.join(", ")}`, "INCOMPLETE");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const submitted = await prisma.$transaction(async (tx) => {
     const updated = await tx.supplierProfile.update({
       where: { id: profile.id },
       data: { status: "SUBMITTED", submittedAt: new Date() },
@@ -206,6 +207,8 @@ export async function submit(profile, actorId) {
     await notifyRoles(["admin", "verification_admin"], { type: "seller.submitted", title: "New seller application", body: `${updated.displayName || "A supplier"} submitted their application for review.`, entityType: "SupplierProfile", entityId: profile.id }, tx);
     return updated;
   });
+  await queueSellerTemplate({ key: "seller_registration_received", supplierProfileId: profile.id, entityType: "SupplierProfile", entityId: profile.id });
+  return submitted;
 }
 
 /**
@@ -257,7 +260,7 @@ export async function submitSingleForm(profile, input = {}, actorId) {
     if (bankMissing.length) throw badRequest(`Bank details need ${bankMissing.join(", ")}`, "BANK_INCOMPLETE");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const submitted = await prisma.$transaction(async (tx) => {
     await tx.supplierProfile.update({
       where: { id: profile.id },
       data: {
@@ -352,4 +355,6 @@ export async function submitSingleForm(profile, input = {}, actorId) {
 
     return updated;
   });
+  await queueSellerTemplate({ key: "seller_registration_received", supplierProfileId: profile.id, entityType: "SupplierProfile", entityId: profile.id });
+  return submitted;
 }

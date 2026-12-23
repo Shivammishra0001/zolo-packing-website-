@@ -159,7 +159,9 @@ function toAuthUser(u: BackendUser): AuthUser {
     ? "admin"
     : u.role === "salesperson"
       ? "salesperson"
-      : "buyer";
+      : u.role === "collection_partner"
+        ? "collector"
+        : "buyer";
   return {
     id: u.id,
     email: u.email,
@@ -248,6 +250,7 @@ export async function register(data: RegisterData): Promise<AuthUser> {
     lastName: rest.join(" ") || undefined,
     phone: data.phone || undefined,
     accountType: "buyer",
+    whatsappUpdates: data.whatsappUpdates,
   });
   if (!res.success || !res.data) {
     if (res.code === "EMAIL_TAKEN") {

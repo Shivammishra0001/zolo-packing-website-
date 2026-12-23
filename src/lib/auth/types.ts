@@ -5,7 +5,8 @@
 /** The only two roles in the system. */
 // Field sales reps sign in through the same endpoint as everyone else; the
 // role is what routes them to their own portal.
-export type UserRole = "admin" | "buyer" | "salesperson";
+// Collection partners (waste pickup) likewise land on their own /collector app.
+export type UserRole = "admin" | "buyer" | "salesperson" | "collector";
 
 /** Authenticated user as the backend will return it (never includes secrets) */
 export interface AuthUser {
@@ -63,6 +64,7 @@ export function homeRouteForRole(role: UserRole | undefined): string {
   if (role === "admin") return "/admin/dashboard";
   // A rep has no storefront account page — send them to the capture portal.
   if (role === "salesperson") return "/sales";
+  if (role === "collector") return "/collector";
   return "/account/dashboard";
 }
 
@@ -79,6 +81,7 @@ export interface RegisterData {
   phone: string;
   email: string;
   password: string;
+  whatsappUpdates?: boolean;
 }
 
 export type AuthTab = "login" | "register";

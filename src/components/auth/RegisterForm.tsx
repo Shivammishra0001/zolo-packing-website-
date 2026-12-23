@@ -26,7 +26,7 @@ export function RegisterForm() {
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     mode: "onChange",
-    defaultValues: { fullName: "", phone: "", email: "", password: "" },
+    defaultValues: { fullName: "", phone: "", email: "", password: "", whatsappUpdates: true },
   });
 
   // Watched only to drive the live strength meter — not persisted anywhere.
@@ -97,6 +97,11 @@ export function RegisterForm() {
         />
         <PasswordStrength password={password} id={strengthId} />
       </div>
+
+      <label className="flex cursor-pointer items-start gap-2.5 text-sm text-dark-700">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#C44F00]" {...register("whatsappUpdates")} />
+        <span>Send me order updates on WhatsApp<span className="block text-xs text-dark-500">You can turn this off anytime in your account settings.</span></span>
+      </label>
 
       <SubmitButton loading={submitting} disabled={!isValid}>
         {submitting ? "Creating account…" : "Create Account"}

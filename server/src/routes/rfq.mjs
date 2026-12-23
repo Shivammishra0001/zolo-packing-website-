@@ -140,8 +140,8 @@ export const adminRfqRouter = Router();
 adminRfqRouter.use(authenticate, requireAdmin);
 
 adminRfqRouter.get("/", wrap(async (req, res) => {
-  const { status, q, take, skip } = req.query;
-  ok(res, await rfq.adminListRfqs({ status, q, take, skip }));
+  const { status, q, source, take, skip } = req.query;
+  ok(res, await rfq.adminListRfqs({ status, q, source, take, skip }));
 }));
 
 adminRfqRouter.get("/:id", wrap(async (req, res) => {

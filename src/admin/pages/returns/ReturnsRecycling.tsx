@@ -1,4 +1,4 @@
-import { CalendarClock, CheckCircle2, Coins, Gift, LayoutDashboard, Leaf, ListChecks, Recycle, RotateCcw, Scale, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, Coins, Gift, LayoutDashboard, Leaf, ListChecks, MapPinned, MessageCircle, Recycle, RotateCcw, Scale, Truck, XCircle } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { PageHeader, Tabs } from "../../components/ui";
 import { EmptyState, ErrorState, ListSkeleton, Panel } from "../../components/Panel";
@@ -11,6 +11,9 @@ import RecyclingRequestsSection, { RecyclingStatusBadge } from "./RecyclingReque
 import RecyclingRulesSection from "./RecyclingRulesSection";
 import EcoCreditsSection from "./EcoCreditsSection";
 import EcoRewardSettingsSection from "./EcoRewardSettingsSection";
+import WasteQuotesSection from "./WasteQuotesSection";
+import CollectorsSection from "./CollectorsSection";
+import PickupSetupSection from "./PickupSetupSection";
 
 // Returns & Recycling = TWO separate workflows that share a menu, never a table:
 //
@@ -20,7 +23,7 @@ import EcoRewardSettingsSection from "./EcoRewardSettingsSection";
 //   material → verified quantity → active rule → credits/unit → Eco Credits
 //   → wallet → redemption → customer-specific coupon → checkout
 
-export type ReturnsSection = "overview" | "product" | "recycling" | "rules" | "eco-credits" | "eco-settings";
+export type ReturnsSection = "overview" | "product" | "recycling" | "rules" | "eco-credits" | "eco-settings" | "whatsapp-estimates" | "collectors" | "pickup-setup";
 
 const TABS = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
@@ -28,7 +31,10 @@ const TABS = [
   { key: "recycling", label: "Recycling Requests", icon: Recycle },
   { key: "rules", label: "Recycling Rules", icon: Scale },
   { key: "eco-credits", label: "Eco Credits", icon: Coins },
-  { key: "eco-settings", label: "Eco Reward Settings", icon: Gift },
+  { key: "eco-settings", label: "Zolo Rewards Settings", icon: Gift },
+  { key: "whatsapp-estimates", label: "WhatsApp Estimates", icon: MessageCircle },
+  { key: "collectors", label: "Collectors", icon: Truck },
+  { key: "pickup-setup", label: "Pickup Setup", icon: MapPinned },
 ];
 const pathFor = (key: string) => (key === "overview" ? "/admin/returns" : `/admin/returns/${key}`);
 
@@ -119,6 +125,9 @@ export default function ReturnsRecycling({ section }: { section: ReturnsSection 
       {section === "rules" && <RecyclingRulesSection />}
       {section === "eco-credits" && <EcoCreditsSection />}
       {section === "eco-settings" && <EcoRewardSettingsSection />}
+      {section === "whatsapp-estimates" && <WasteQuotesSection />}
+      {section === "collectors" && <CollectorsSection />}
+      {section === "pickup-setup" && <PickupSetupSection />}
     </div>
   );
 }

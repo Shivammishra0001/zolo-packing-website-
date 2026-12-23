@@ -296,6 +296,7 @@ export async function getNotificationSettings() {
   if (notifCache && now - notifCacheAt < CACHE_TTL_MS) return notifCache;
   const row = await ensureNotificationRow();
   const env = process.env;
+  const envWhatsApp = whatsAppFromEnv(env);
   const s = {
     emailEnabled: row.emailEnabled,
     whatsappEnabled: row.whatsappEnabled,
@@ -314,9 +315,10 @@ export async function getNotificationSettings() {
       adminEmail: String(env.ADMIN_EMAIL || "").trim(),
     },
     whatsapp: {
-      provider: row.whatsappProvider || String(env.WHATSAPP_PROVIDER || "").trim().toLowerCase(),
-      phoneNumberId: row.whatsappPhoneNumberId || String(env.WHATSAPP_PHONE_NUMBER_ID || "").trim(),
-      accessToken: row.whatsappPhoneNumberId ? safeDecrypt(row.whatsappAccessTokenEnc) : String(env.WHATSAPP_ACCESS_TOKEN || "").trim(),
+      provider: row.whatsappProvider || envWhatsApp.provider,
+      phoneNumberId: row.whatsappPhoneNumberId || envWhatsApp.phoneNumberId,
+      // For provider "kapso" this holds the Kapso API key; for "meta" the Graph access token.
+      accessToken: row.whatsappPhoneNumberId ? safeDecrypt(row.whatsappAccessTokenEnc) : envWhatsApp.accessToken,
       businessNumber: row.whatsappBusinessNumber || String(env.OWNER_WHATSAPP_NUMBER || "").replace(/[^\d]/g, ""),
     },
     publicBaseUrl: String(env.PUBLIC_BASE_URL || env.APP_URL || env.ADMIN_BASE_URL || "http://localhost:5173").trim().replace(/\/$/, ""),
@@ -327,6 +329,21 @@ export async function getNotificationSettings() {
   return s;
 }
 
+/**
+ * .env fallback for WhatsApp. WHATSAPP_PROVIDER picks the credential pair:
+ * "kapso" → KAPSO_PHONE_NUMBER_ID + KAPSO_API_KEY, "meta" → WHATSAPP_PHONE_NUMBER_ID
+ * + WHATSAPP_ACCESS_TOKEN. Nothing is inferred from which keys happen to be set.
+ */
+function whatsAppFromEnv(env) {
+  const provider = String(env.WHATSAPP_PROVIDER || "").trim().toLowerCase();
+  const isKapso = provider === "kapso";
+  return {
+    provider,
+    phoneNumberId: String((isKapso ? env.KAPSO_PHONE_NUMBER_ID : env.WHATSAPP_PHONE_NUMBER_ID) || "").trim(),
+    accessToken: String((isKapso ? env.KAPSO_API_KEY : env.WHATSAPP_ACCESS_TOKEN) || "").trim(),
+  };
+}
+
 function parseFrom(raw) {
   const s = String(raw || "").trim();
   const m = s.match(/^(.*?)\s*<([^>]+)>$/);
@@ -335,7 +352,8 @@ function parseFrom(raw) {
 }
 
 export const isEmailConfigured = (s) => Boolean(s.email.host && s.email.user && s.email.pass);
-export const isWhatsAppConfigured = (s) => s.whatsapp.provider === "meta" && Boolean(s.whatsapp.accessToken && s.whatsapp.phoneNumberId);
+export const WHATSAPP_PROVIDERS = ["meta", "kapso"];
+export const isWhatsAppConfigured = (s) => WHATSAPP_PROVIDERS.includes(s.whatsapp.provider) && Boolean(s.whatsapp.accessToken && s.whatsapp.phoneNumberId);
 
 /** Admin-facing shape: secrets replaced by "is set" booleans. */
 export async function getNotificationSettingsForAdmin() {
@@ -351,7 +369,7 @@ export async function getNotificationSettingsForAdmin() {
       source: row.smtpHost ? "database" : (s.email.host ? "environment" : "none"),
     },
     whatsapp: {
-      provider: row.whatsappProvider ?? "", phoneNumberId: row.whatsappPhoneNumberId ?? "",
+      provider: row.whatsappProvider ?? "", activeProvider: s.whatsapp.provider || "", phoneNumberId: row.whatsappPhoneNumberId ?? "",
       accessTokenSet: Boolean(row.whatsappAccessTokenEnc), businessNumber: row.whatsappBusinessNumber ?? "",
       configured: isWhatsAppConfigured(s),
       source: row.whatsappPhoneNumberId ? "database" : (s.whatsapp.phoneNumberId ? "environment" : "none"),
@@ -419,7 +437,7 @@ export async function updateEmailSettings(adminId, input) {
 }
 
 const whatsappSchema = z.object({
-  provider: z.enum(["meta", ""]).default(""),
+  provider: z.enum(["meta", "kapso", ""]).default(""),
   phoneNumberId: z.string().trim().max(60).optional().nullable(),
   accessToken: z.string().max(1000).optional(),
   clearAccessToken: z.boolean().optional(),
@@ -449,8 +467,13 @@ export async function updateWhatsAppSettings(adminId, input) {
 }
 
 /** Delivery history for the admin (paginated, newest first). */
-export async function listDeliveries({ channel = null, status = null, take = 50, skip = 0 } = {}) {
-  const where = { ...(channel ? { channel } : {}), ...(status ? { status } : {}) };
+export async function listDeliveries({ channel = null, status = null, templateName = null, take = 50, skip = 0 } = {}) {
+  const where = {
+    ...(channel ? { channel } : {}),
+    ...(status ? { status } : {}),
+    // "any" = every template message; otherwise one template by name.
+    ...(templateName === "any" ? { templateName: { not: null } } : templateName ? { templateName } : {}),
+  };
   const [rows, total] = await Promise.all([
     prisma.notificationDelivery.findMany({
       where, orderBy: { createdAt: "desc" }, take: Math.min(Math.max(Number(take) || 50, 1), 200), skip: Math.max(Number(skip) || 0, 0),
@@ -461,8 +484,9 @@ export async function listDeliveries({ channel = null, status = null, take = 50,
   return {
     deliveries: rows.map((d) => ({
       id: d.id, channel: d.channel, provider: d.provider, recipient: d.recipient, messageType: d.messageType,
-      subject: d.subject, status: d.status, error: d.error, providerMessageId: d.providerMessageId,
+      subject: d.subject, body: d.body, status: d.status, error: d.error, providerMessageId: d.providerMessageId,
       sentAt: d.sentAt, failedAt: d.failedAt, createdAt: d.createdAt, entityType: d.entityType, entityId: d.entityId,
+      templateName: d.templateName, language: d.language, attempts: d.attempts, deliveredAt: d.deliveredAt, readAt: d.readAt,
       customer: d.user ? { id: d.user.id, email: d.user.email, name: [d.user.firstName, d.user.lastName].filter(Boolean).join(" ") } : null,
     })),
     total,

@@ -91,8 +91,10 @@ both 200 but routes 500 = schema not migrated.
   `ADMIN_PASSWORD_RESET=1`.
 - **Production and local are different databases** (72 vs 56 products), so
   local credentials say nothing about production ones.
-- **Production has been frozen since 27 Aug 2026** — the deploy webhook is not
-  firing. Pushing more commits does not help.
+- **Production auto-deploys on push to `main`** (App Platform app `zolopacking`,
+  blr, 1 shared vCPU / 512 MB). Verified 18 Dec 2026: last deploy 11 Nov
+  (`8958c10`). Migrations run at startup, so a merge to main IS a production
+  deploy. Too small for Ollama: AI inference must run elsewhere.
 
 ## Preferences
 

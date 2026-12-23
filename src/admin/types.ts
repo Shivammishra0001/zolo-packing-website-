@@ -143,6 +143,8 @@ export interface Order {
 
 export interface Rfq {
   id: string;
+  /** "web" or "whatsapp" — where the request came from. */
+  source: string;
   customerId: string;
   customerName: string;
   segment: CustomerSegment;

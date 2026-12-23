@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Calculator, CalendarClock, CheckCircle2, Circle, ImageOff, PackageCheck, ThumbsUp, XCircle } from "lucide-react";
 import {
-  adminRecyclingApi, fmtQty, RECYCLING_CONDITIONS, RECYCLING_STATUS_LABEL, type AdminRecyclingRequest, type RecyclingCondition, type RecyclingStatus,
+  adminRecyclingApi, fmtQty, fmtRupees, RECYCLING_CONDITIONS, RECYCLING_STATUS_LABEL, type AdminRecyclingRequest, type RecyclingCondition, type RecyclingStatus,
 } from "@/lib/api/recycling";
 import { describeApiError } from "@/lib/api/client";
 import { useToast } from "@/components/ui/Toast";
@@ -11,7 +11,8 @@ import { Button, Dialog, KeyValue, PageHeader } from "../../components/ui";
 import { ErrorState, ListSkeleton, Panel } from "../../components/Panel";
 import { formatDate, formatDateTime } from "../../format";
 import { AREA, Field, FIELD, FIELD_ERR } from "../marketing/shared";
-import { RecyclingStatusBadge } from "./RecyclingRequestsSection";
+import { canApprove, RecyclingStatusBadge } from "./RecyclingRequestsSection";
+import { CollectorAssignmentPanel, PayoutPanel, WhatsAppDetailsPanel } from "./WhatsAppPickupPanels";
 
 // One recycling request: what the customer sent → what actually arrived → which
 // rule applies → the credits the SYSTEM calculates → approve or reject.
@@ -100,6 +101,8 @@ export default function RecyclingRequestDetail() {
     finally { setBusy(false); }
   };
 
+  const customerPhotos = r.files.filter((f) => f.kind !== "COLLECTION_PROOF");
+  const proofPhotos = r.files.filter((f) => f.kind === "COLLECTION_PROOF");
   const reached = new Map(r.timeline.map((t) => [t.status, t.at]));
   const flow: RecyclingStatus[] = r.status === "REJECTED" || r.status === "CANCELLED" ? [...FLOW.filter((s) => reached.has(s)), r.status] : FLOW;
 
@@ -127,11 +130,20 @@ export default function RecyclingRequestDetail() {
             {r.description && <p className="mt-3 rounded-lg erp-surface-2 p-3 text-sm erp-text-muted">“{r.description}”</p>}
           </Panel>
 
-          <Panel title={`Uploaded images (${r.files.length})`}>
-            {r.files.length === 0
+          <Panel title={`Customer photos (${customerPhotos.length})`}>
+            {customerPhotos.length === 0
               ? <p className="text-sm erp-text-muted">The customer did not attach photos.</p>
-              : <div className="flex flex-wrap gap-3">{r.files.map((f) => <Photo key={f.id} requestId={r.id} fileId={f.id} name={f.fileName} />)}</div>}
+              : <div className="flex flex-wrap gap-3">{customerPhotos.map((f) => <Photo key={f.id} requestId={r.id} fileId={f.id} name={f.fileName} />)}</div>}
           </Panel>
+          {proofPhotos.length > 0 && (
+            <Panel title={`Collection proof (${proofPhotos.length})`}>
+              <div className="flex flex-wrap gap-3">{proofPhotos.map((f) => <Photo key={f.id} requestId={r.id} fileId={f.id} name={f.fileName} />)}</div>
+              <p className="mt-2 text-xs erp-text-muted">Taken by the collector at weighing. The customer's pickup code was checked before this was accepted.</p>
+            </Panel>
+          )}
+
+          <WhatsAppDetailsPanel r={r} />
+          {r.source === "whatsapp" && <CollectorAssignmentPanel r={r} onChanged={() => void load()} />}
 
           <Panel title="Pickup information">
             <address className="text-sm not-italic erp-text">
@@ -231,6 +243,12 @@ export default function RecyclingRequestDetail() {
                     <span className="text-sm font-semibold erp-text">Eco Credits {calc.snapshot ? "awarded" : "to award"}</span>
                     <span className="font-display text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">= {calc.credits.toLocaleString("en-IN")}</span>
                   </div>
+                  {calc.payoutAmount != null && (
+                    <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-dashed erp-border pt-3">
+                      <span className="text-sm erp-text-muted">{calc.payoutFormula}</span>
+                      <span className="font-display text-xl font-extrabold erp-text">{fmtRupees(calc.payoutAmount)}</span>
+                    </div>
+                  )}
                   <p className="mt-1 text-[11px] erp-text-faint">{calc.rounding}. Calculated by the system — it cannot be typed or edited.</p>
                   {!calc.snapshot && !inSync && <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">The form changed — press “Calculate Credits” again.</p>}
                 </div>
@@ -240,10 +258,10 @@ export default function RecyclingRequestDetail() {
                 <div className="flex flex-wrap justify-end gap-2 border-t erp-border pt-4">
                   <Button variant="danger" icon={XCircle} disabled={busy} onClick={() => { setReason(""); setRejectOpen(true); }}>Reject Request</Button>
                   <Button
-                    variant="primary" icon={ThumbsUp} disabled={busy || !inSync || (calc?.credits ?? 0) <= 0}
-                    onClick={() => void run(() => adminRecyclingApi.approve(r.id, calc!.credits!), "Eco Credits awarded", (n) => `${n.creditsAwarded} Eco Credits added to ${n.customer?.name ?? "the customer"}'s wallet.`)}
+                    variant="primary" icon={ThumbsUp} disabled={busy || !inSync || !canApprove(r)}
+                    onClick={() => void run(() => adminRecyclingApi.approve(r.id, calc?.credits ?? 0, calc?.payoutAmount ?? null), "Request approved", (n) => `${n.creditsAwarded ?? 0} Eco Credits added to ${n.customer?.name ?? "the customer"}'s wallet${n.payout.amount != null ? `; ${fmtRupees(n.payout.amount)} payout is due` : ""}.`)}
                   >
-                    Approve &amp; Award {inSync ? calc!.credits : "…"} Credits
+                    {inSync ? `Approve${(calc?.credits ?? 0) > 0 ? ` & Award ${calc!.credits} Credits` : ""}${calc?.payoutAmount != null ? ` + ${fmtRupees(calc.payoutAmount)}` : ""}` : "Approve…"}
                   </Button>
                 </div>
               )}
@@ -261,6 +279,8 @@ export default function RecyclingRequestDetail() {
           {(r.status === "REJECTED" || r.status === "CANCELLED") && <p className="text-sm erp-text-muted">This request is closed. No Eco Credits were awarded.</p>}
         </Panel>
       </div>
+
+      <div className="mt-5 max-w-3xl"><PayoutPanel r={r} onChanged={adopt} /></div>
 
       <Dialog
         open={rejectOpen}

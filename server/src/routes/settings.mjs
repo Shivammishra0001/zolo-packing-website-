@@ -50,5 +50,5 @@ adminSettingsRouter.post("/notifications/whatsapp/test", wrap(async (req, res) =
 }));
 
 adminSettingsRouter.get("/notifications/deliveries", wrap(async (req, res) => {
-  ok(res, await settings.listDeliveries({ channel: req.query.channel || null, status: req.query.status || null, take: req.query.take, skip: req.query.skip }));
+  ok(res, await settings.listDeliveries({ channel: req.query.channel || null, status: req.query.status || null, templateName: req.query.template ? String(req.query.template).slice(0, 80) : null, take: req.query.take, skip: req.query.skip }));
 }));

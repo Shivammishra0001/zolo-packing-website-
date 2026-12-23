@@ -606,6 +606,8 @@ function Shell() {
   }
   // The supplier portal (real JWT auth) ships its own layout and guards.
   if (loc.pathname.startsWith("/seller")) return <SellerRoutes />;
+  // The waste-pickup collector portal ships its own mobile layout and guard.
+  if (loc.pathname.startsWith("/collector")) return <CollectorRoutes />;
   return (
     <div className="min-h-screen flex flex-col">
       <TopBar />
@@ -640,6 +642,15 @@ function AnimatedRoutes() {
           <Route path="/eco-rewards" element={<EcoRewards />} />
           <Route path="/adsens" element={<AdSens />} />
           <Route path="/sustainability" element={<Navigate to="/eco-rewards" replace />} />
+          {/* Link-only pages (not in the navigation): WhatsApp messages and
+              templates send customers to these URLs, so they must resolve. */}
+          <Route path="/zolo-rewards" element={<EcoRewards />} />
+          <Route path="/marketplace" element={<Marketplace />} />
+          <Route path="/marketplace/apply" element={<MarketplaceApply />} />
+          <Route path="/marketplace/business/:slug" element={<MarketplaceBusiness />} />
+          <Route path="/marketplace/partner" element={<MarketplacePartner />} />
+          {/* Payment-request links (/pay/:token) sent by email and WhatsApp. */}
+          <Route path="/pay/:token" element={<PayPage />} />
            <Route path="/cart" element={<CartPage />} />
            {/* RFQ: collect many products into one request, then review/send. */}
            <Route path="/rfq" element={<RfqPage />} />
@@ -692,6 +703,12 @@ import CheckoutAddress from "./pages/checkout/CheckoutAddress";
 import CheckoutReview from "./pages/checkout/CheckoutReview";
 import CheckoutPayment from "./pages/checkout/CheckoutPayment";
 import CheckoutSuccess from "./pages/checkout/CheckoutSuccess";
+import CollectorRoutes from "./collector/CollectorRoutes";
+import PayPage from "./pages/PayPage";
+import Marketplace from "./pages/Marketplace";
+import MarketplaceApply from "./pages/MarketplaceApply";
+import MarketplaceBusiness from "./pages/MarketplaceBusiness";
+import MarketplacePartner from "./pages/MarketplacePartner";
 
 export { TopBar, Navbar, Footer };
 export type { Product };

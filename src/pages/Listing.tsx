@@ -1,4 +1,5 @@
 import { CampaignStrip } from "@/components/marketing/campaigns";
+import { SiteBanner } from "@/components/banners/BannerView";
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -245,6 +246,11 @@ export default function Listing() {
       <div className="shell">
         {/* Admin-managed promotion (Marketing → Campaigns → Product Listing). */}
         <CampaignStrip placement="product_listing" className="mb-6" />
+
+        {/* Website → Banners → "Product category banner" — category pages only. */}
+        {activeCategory && (
+          <SiteBanner placement="category" categoryIds={[activeSub?.id, activeCategory.id]} priority className="mb-5" />
+        )}
 
         <Breadcrumb items={breadcrumbItems} className="mb-4" />
 

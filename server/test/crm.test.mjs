@@ -464,6 +464,10 @@ test("refund appends history and restates the order; the original payment surviv
   assert.equal(original.refunds.length, 1);
   assert.equal(original.refunds[0].amountMinor, 10_000);
 
+  // The customer's refund template was considered (and skipped: WhatsApp is off here).
+  const refundTemplate = await prisma.notificationDelivery.count({ where: { templateName: "zolo_refund_processed", entityId: original.refunds[0].id } });
+  assert.equal(refundTemplate, 1);
+
   const tooMuch = await admin(`/admin/crm/payments/${paymentId}/refund`, {
     method: "POST",
     body: { amountMinor: 999_999 },

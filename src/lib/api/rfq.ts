@@ -80,6 +80,8 @@ export interface Quotation {
 export interface Rfq {
   id: string;
   rfqNumber: string;
+  /** "web" or "whatsapp" (raised from the WhatsApp assistant). */
+  source?: string;
   status: RfqStatus;
   title: string | null;
   notes: string | null;

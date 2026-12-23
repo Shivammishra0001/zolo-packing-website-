@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Archive, Pencil, Plus, Power, PowerOff, Scale } from "lucide-react";
-import { adminRecyclingApi, fmtQty, RECYCLING_UNITS, type RecyclingRule, type RecyclingUnit } from "@/lib/api/recycling";
+import { adminRecyclingApi, fmtQty, fmtRupees, RECYCLING_UNITS, type RecyclingRule, type RecyclingUnit } from "@/lib/api/recycling";
 import { describeApiError } from "@/lib/api/client";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/utils/cn";
@@ -24,6 +24,7 @@ function RuleDialog({ open, rule, onClose, onSaved }: { open: boolean; rule: Rec
   const [material, setMaterial] = useState("");
   const [unit, setUnit] = useState<RecyclingUnit>("kg");
   const [credits, setCredits] = useState("");
+  const [cash, setCash] = useState("");
   const [min, setMin] = useState("");
   const [max, setMax] = useState("");
   const [active, setActive] = useState(true);
@@ -34,6 +35,7 @@ function RuleDialog({ open, rule, onClose, onSaved }: { open: boolean; rule: Rec
     if (!open) return;
     setMaterial(rule?.material ?? ""); setUnit(rule?.unit ?? "kg");
     setCredits(rule ? String(rule.creditsPerUnit) : "");
+    setCash(rule?.payoutPerUnit != null ? String(rule.payoutPerUnit) : "");
     setMin(rule?.minQuantity != null ? String(rule.minQuantity) : "");
     setMax(rule?.maxQuantity != null ? String(rule.maxQuantity) : "");
     setActive(rule?.isActive ?? true); setErrors({}); setSaving(false);
@@ -42,17 +44,22 @@ function RuleDialog({ open, rule, onClose, onSaved }: { open: boolean; rule: Rec
   const save = async () => {
     const e: FormErrors = {};
     if (material.trim().length < 2) e.material = "Enter the material.";
-    if (!/^\d+(\.\d{1,2})?$/.test(credits.trim()) || Number(credits) <= 0) e.creditsPerUnit = "Enter credits greater than 0 (up to 2 decimals).";
+    const creditsOk = /^\d+(\.\d{1,2})?$/.test(credits.trim());
+    const cashOk = !cash.trim() || /^\d+(\.\d{1,2})?$/.test(cash.trim());
+    if (!creditsOk) e.creditsPerUnit = "Enter credits (0 or more, up to 2 decimals).";
+    if (!cashOk) e.payoutPerUnit = "Enter a rupee amount (up to 2 decimals), or leave it empty.";
+    else if (cash.trim() && Number(cash) <= 0) e.payoutPerUnit = "Leave it empty for credits only, or enter more than ₹0.";
+    if (creditsOk && cashOk && Number(credits) <= 0 && !(Number(cash) > 0)) e.creditsPerUnit = "Give credits, a cash rate, or both.";
     if (min.trim() && !num(min)) e.minQuantity = "Enter a number (up to 3 decimals).";
     if (max.trim() && !num(max)) e.maxQuantity = "Enter a number (up to 3 decimals).";
     if (!e.minQuantity && !e.maxQuantity && min.trim() && max.trim() && Number(max) < Number(min)) e.maxQuantity = "Maximum cannot be below the minimum.";
     setErrors(e);
     if (Object.keys(e).length) return;
-    const body = { material: material.trim(), unit, creditsPerUnit: Number(credits), minQuantity: min.trim() ? Number(min) : null, maxQuantity: max.trim() ? Number(max) : null, isActive: active };
+    const body = { material: material.trim(), unit, creditsPerUnit: Number(credits), payoutPerUnit: cash.trim() ? Number(cash) : null, minQuantity: min.trim() ? Number(min) : null, maxQuantity: max.trim() ? Number(max) : null, isActive: active };
     setSaving(true);
     try {
       const saved = rule ? await adminRecyclingApi.updateRule(rule.id, body) : await adminRecyclingApi.createRule(body);
-      toast.success(rule ? "Rule updated" : "Rule added", `${saved.material}: ${fmtQty(saved.creditsPerUnit)} Eco Credits per ${saved.unit}.`);
+      toast.success(rule ? "Rule updated" : "Rule added", `${saved.material}: ${fmtQty(saved.creditsPerUnit)} Eco Credits${saved.payoutPerUnit != null ? ` + ${fmtRupees(saved.payoutPerUnit)}` : ""} per ${saved.unit}.`);
       onSaved();
     } catch (err) { setErrors(errorsFrom(err, "Could not save the rule.")); }
     finally { setSaving(false); }
@@ -62,7 +69,7 @@ function RuleDialog({ open, rule, onClose, onSaved }: { open: boolean; rule: Rec
     <Dialog
       open={open} onClose={onClose}
       title={rule ? "Edit Recycling Rule" : "Add Recycling Rule"}
-      description={rule ? "Changes apply to requests approved from now on. Already-approved requests keep the rate they were approved with." : "Tells the system how many Eco Credits one unit of a material earns."}
+      description={rule ? "Changes apply to requests approved from now on. Already-approved requests keep the rate they were approved with." : "Tells the system what one unit of a material earns: Eco Credits, a cash rate, or both."}
       footer={<><Button onClick={onClose} disabled={saving}>Cancel</Button><Button variant="primary" loading={saving} onClick={save}>Save Rule</Button></>}
     >
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate>
@@ -80,6 +87,10 @@ function RuleDialog({ open, rule, onClose, onSaved }: { open: boolean; rule: Rec
           <Field label={`Credits per ${UNIT_NAME[unit]}`} required error={errors.creditsPerUnit}>
             <input value={credits} onChange={(e) => setCredits(e.target.value)} inputMode="decimal" placeholder="10" className={cn(FIELD, errors.creditsPerUnit && FIELD_ERR)} />
           </Field>
+          <Field label={`Cash rate (₹ per ${UNIT_NAME[unit]})`} hint="Optional. Quoted on WhatsApp and paid on the weighed amount. Paying is recorded here, not transferred." error={errors.payoutPerUnit}>
+            <input value={cash} onChange={(e) => setCash(e.target.value)} inputMode="decimal" placeholder="Leave empty for credits only" className={cn(FIELD, errors.payoutPerUnit && FIELD_ERR)} />
+          </Field>
+          <div className="hidden sm:block" aria-hidden />
           <Field label={`Minimum quantity (${unit})`} hint="Optional." error={errors.minQuantity}>
             <input value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" placeholder="1" className={cn(FIELD, errors.minQuantity && FIELD_ERR)} />
           </Field>
@@ -127,6 +138,7 @@ export default function RecyclingRulesSection() {
     { key: "material", header: "Material", render: (r) => <span className="font-semibold erp-text">{r.material}</span> },
     { key: "unit", header: "Unit", render: (r) => <span className="erp-text-muted">{r.unit}</span> },
     { key: "credits", header: "Credits per unit", render: (r) => <Badge tone="primary">{fmtQty(r.creditsPerUnit)} credits/{r.unit}</Badge> },
+    { key: "cash", header: "Cash rate", render: (r) => r.payoutPerUnit != null ? <Badge tone="success">{fmtRupees(r.payoutPerUnit)}/{r.unit}</Badge> : <span className="erp-text-faint">—</span> },
     { key: "min", header: "Minimum", hideBelow: "sm", render: (r) => <span className="erp-text-muted">{r.minQuantity != null ? `${fmtQty(r.minQuantity)} ${r.unit}` : "—"}</span> },
     { key: "max", header: "Maximum", hideBelow: "sm", render: (r) => <span className="erp-text-muted">{r.maxQuantity != null ? `${fmtQty(r.maxQuantity)} ${r.unit}` : "—"}</span> },
     { key: "used", header: "Requests", hideBelow: "md", render: (r) => <span className="erp-text-muted">{r.timesUsed ?? 0}</span> },
@@ -147,7 +159,7 @@ export default function RecyclingRulesSection() {
       <div className="erp-card card-shadow">
         <div className="flex flex-col gap-3 border-b erp-border p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-2xl text-sm erp-text-muted">
-            Eco Credits = <span className="font-semibold erp-text">verified quantity × credits per unit</span>, rounded down. Customers can only recycle materials that have an active rule.
+            Eco Credits = <span className="font-semibold erp-text">verified quantity × credits per unit</span>, rounded down. A rule may also carry a cash rate in ₹, paid on the verified quantity. Customers can only recycle materials that have an active rule.
           </p>
           <Button variant="primary" icon={Plus} onClick={() => { setEditing(null); setDialog(true); }}>Add Recycling Rule</Button>
         </div>

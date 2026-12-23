@@ -26,6 +26,12 @@ export const productsRouter = Router();
 // UI is not authorization.
 const adminOnly = [authenticate, requireAdmin];
 
+// Business-internal columns: what we pay for a product, the commission we take
+// from a seller, and moderation notes. They never leave the server on the
+// public view of the catalogue.
+const INTERNAL_PRODUCT_FIELDS = ["costMinor", "commissionBps", "rejectionNote"];
+const publicProduct = (p) => Object.fromEntries(Object.entries(p).filter(([k]) => !INTERNAL_PRODUCT_FIELDS.includes(k)));
+
 const SORTS = {
   newest: { createdAt: "desc" },
   oldest: { createdAt: "asc" },
@@ -116,7 +122,7 @@ productsRouter.get("/products", wrap(async (req, res) => {
     prisma.product.count({ where }),
   ]);
   ok(res, {
-    products, total,
+    products: scope === "admin" ? products : products.map(publicProduct), total,
     ...(take > 0 ? { page: page || Math.floor(skip / take) + 1, limit: take, pages: Math.max(1, Math.ceil(total / take)) } : {}),
   });
 }));

@@ -16,6 +16,7 @@ import { recordEvent, notify, notifyRoles } from "./events.mjs";
 // Orders use the codebase's existing ORD-xxxx generator. Deriving a sequential
 // number here instead collided with it on the @unique column (P2002).
 import { newOrderNumber, newQuotationNumber } from "../lib/commerce.mjs";
+import { queueTemplate } from "./whatsapp-notify/queue.mjs";
 
 // Sequential, human-readable numbers. Allocated inside the caller's
 // transaction and derived from the current max so concurrent submits cannot
@@ -63,7 +64,7 @@ export async function listMyRfqs(userId, { status } = {}) {
  * three RfqItem rows — never three RFQs. A partial write here would strand an
  * RFQ with no lines, so the rows and the audit event share the transaction.
  */
-export async function createRfq(userId, { items, title, notes, requiredBy, ship = {}, submit = true, autoMatch = true }) {
+export async function createRfq(userId, { items, title, notes, requiredBy, ship = {}, submit = true, autoMatch = true, source = "web", sourceRef = null }) {
   if (!Array.isArray(items) || items.length === 0) {
     throw badRequest("An RFQ needs at least one product", "RFQ_EMPTY");
   }
@@ -102,6 +103,8 @@ export async function createRfq(userId, { items, title, notes, requiredBy, ship 
       data: {
         rfqNumber,
         userId,
+        source,
+        sourceRef,
         status: submit ? "SUBMITTED" : "DRAFT",
         submittedAt: submit ? new Date() : null,
         title: title ?? null,
@@ -176,6 +179,12 @@ async function afterRfqSubmitted(rfqId, { autoMatch = true } = {}) {
     await sendRfqSubmitted(rfqId);
   } catch (e) {
     console.error("[rfq] RFQ submitted email failed:", e.message);
+  }
+  try {
+    const rfq = await prisma.rfq.findUnique({ where: { id: rfqId }, select: { userId: true } });
+    if (rfq) await queueTemplate({ key: "enquiry_received", userId: rfq.userId, entityType: "Rfq", entityId: rfqId });
+  } catch (e) {
+    console.error("[rfq] enquiry acknowledgement could not be queued:", e.message);
   }
 }
 
@@ -257,8 +266,9 @@ export async function cancelMyRfq(userId, id) {
 // ---- Admin ---------------------------------------------------------------
 
 /** Admin list with search + status filter. */
-export async function adminListRfqs({ status, q, take = 50, skip = 0 } = {}) {
+export async function adminListRfqs({ status, q, source, take = 50, skip = 0 } = {}) {
   const where = {
+    ...(source === "web" || source === "whatsapp" ? { source } : {}),
     // Drafts are the buyer's private RFQ cart — never surface them to admin.
     status: status ? status : { not: "DRAFT" },
     ...(q
@@ -465,6 +475,7 @@ export async function adminCreateQuotation(adminId, rfqId, { items, leadTimeDays
       const total = `₹${(created.grandTotalMinor / 100).toLocaleString("en-IN")}`;
       await dispatch({
         event: created.version > 1 ? "QUOTATION_UPDATED" : "QUOTATION_CREATED", userId: created.userId, skipInApp: true,
+        whatsappTemplate: { key: "quotation_ready", entityType: "Quotation", entityId: created.id },
         title: `${created.version > 1 ? "Revised quotation" : "New quotation"} ${created.quotationNumber} — ${total}`,
         body: `Zolo Packaging sent quotation ${created.quotationNumber}${created.version > 1 ? ` (v${created.version})` : ""} for your request.\nTotal: ${total}${leadTimeDays ? `\nLead time: ${leadTimeDays} days` : ""}\n\nCompare and respond under My Quotes.`,
         entityType: "Quotation", entityId: created.id,
@@ -642,6 +653,7 @@ function shapeRfq(r) {
     id: r.id,
     rfqNumber: r.rfqNumber,
     status: r.status,
+    source: r.source,
     title: r.title,
     notes: r.notes,
     currency: r.currency,

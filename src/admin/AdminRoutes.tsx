@@ -41,10 +41,14 @@ import Reports from "./pages/Reports";
 // Growth
 import CMS from "./pages/CMS";
 import Marketing from "./pages/Marketing";
+import BannerManager from "./pages/banners/BannerManager";
+import BannerEditor from "./pages/banners/BannerEditor";
+import MarketplaceListings from "./pages/MarketplaceListings";
 
 // System
 import AuditLogs from "./pages/AuditLogs";
 import Settings from "./pages/Settings";
+import WhatsAppNotifications from "./pages/whatsapp/WhatsAppNotifications";
 
 // Sellers / Suppliers (real backend)
 import AdminSellers from "../seller/pages/AdminSellers";
@@ -83,6 +87,9 @@ export default function AdminRoutes() {
         <Route path="returns/rules" element={<ReturnsRecycling section="rules" />} />
         <Route path="returns/eco-credits" element={<ReturnsRecycling section="eco-credits" />} />
         <Route path="returns/eco-settings" element={<ReturnsRecycling section="eco-settings" />} />
+        <Route path="returns/whatsapp-estimates" element={<ReturnsRecycling section="whatsapp-estimates" />} />
+        <Route path="returns/collectors" element={<ReturnsRecycling section="collectors" />} />
+        <Route path="returns/pickup-setup" element={<ReturnsRecycling section="pickup-setup" />} />
         <Route path="returns/:id" element={<ReturnDetail />} />
 
         {/* Sellers / Suppliers (real DB-backed onboarding review) */}
@@ -96,6 +103,8 @@ export default function AdminRoutes() {
         <Route path="catalog/categories/:id" element={<CategoryProductsPage />} />
         <Route path="catalog/:id" element={<ProductDetail />} />
         <Route path="templates" element={<PackagingTemplates />} />
+        {/* Zolo Marketplace — the public micro-business directory (consent-gated). */}
+        <Route path="marketplace" element={<MarketplaceListings />} />
 
         {/* Operations */}
         <Route path="artwork" element={<Artwork />} />
@@ -115,12 +124,16 @@ export default function AdminRoutes() {
         {/* Growth */}
         <Route path="cms" element={<CMS />} />
         <Route path="marketing" element={<Marketing />} />
+        <Route path="banners" element={<BannerManager />} />
+        <Route path="banners/new" element={<BannerEditor />} />
+        <Route path="banners/:id" element={<BannerEditor />} />
         {/* /admin/marketing/coupons · /admin/marketing/campaigns */}
         <Route path="marketing/:tab" element={<Marketing />} />
 
         {/* System */}
         <Route path="audit" element={<AuditLogs />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="whatsapp" element={<WhatsAppNotifications />} />
 
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Route>
